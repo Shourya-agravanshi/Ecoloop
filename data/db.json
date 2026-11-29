@@ -179,13 +179,13 @@
       "username": "worker",
       "phone": "+91 98765 43210",
       "email": "ramesh.k@ecoloop.org",
-      "role": "Collection Partner",
+      "role": "Kiosk Attendant",
       "zone": "Indiranagar Zone (Ward 14)",
       "rating": 4.9,
       "status": "active",
       "assignedTasksCount": 4,
       "completedTasksCount": 148,
-      "weeklyCommission": 2140,
+      "monthlyStipend": 6500,
       "registeredDate": "01 Jun 2026"
     },
     {
@@ -195,12 +195,12 @@
       "phone": "+91 98451 90812",
       "email": "sunita.d@ecoloop.org",
       "role": "Kiosk Attendant",
-      "zone": "CMH Road Hub",
+      "zone": "CMH Road Hub (Ward 14)",
       "rating": 4.8,
       "status": "active",
       "assignedTasksCount": 2,
       "completedTasksCount": 112,
-      "weeklyCommission": 1980,
+      "monthlyStipend": 6500,
       "registeredDate": "15 Jun 2026"
     },
     {
@@ -210,12 +210,12 @@
       "phone": "+91 99800 23145",
       "email": "manjunath.b@ecoloop.org",
       "role": "Material Handler",
-      "zone": "Domlur MRF Centre",
+      "zone": "Domlur MRF Centre (Ward 15)",
       "rating": 4.7,
       "status": "active",
       "assignedTasksCount": 1,
       "completedTasksCount": 95,
-      "weeklyCommission": 1750,
+      "monthlyStipend": 6500,
       "registeredDate": "10 Jul 2026"
     }
   ],
@@ -251,9 +251,9 @@
       "residentPhone": "+91 98450 12345",
       "residentAddress": "Flat 402, Green Glen Apartments, 12th Main",
       "ward": "Ward 14 (Indiranagar)",
-      "category": "Missed Doorstep Pickup",
-      "title": "Morning dry bag pickup missed on 28 Nov",
-      "description": "Our scheduled morning 8:30 AM collection for 2 blue recyclable bags was missed. The bags are tagged and kept outside door 402.",
+      "category": "Kiosk Machine Offline / Full",
+      "title": "Indiranagar Kiosk Station #01 Bin Full",
+      "description": "The blue dry waste collection bin at Indiranagar 100ft kiosk reached 92% fill level and requires maintenance clearance.",
       "photoUrl": "",
       "priority": "high",
       "status": "in_progress",
@@ -500,6 +500,16 @@
     },
     {
       "id": "K-BLR-03",
+      "location": "HAL 2nd Stage (12th Main)",
+      "ward": "Ward 14",
+      "greenBagStock": 112,
+      "blueBagStock": 98,
+      "binFillPct": 53,
+      "online": true,
+      "lastSync": "3 mins ago"
+    },
+    {
+      "id": "K-BLR-04",
       "location": "Domlur Flyover Market",
       "ward": "Ward 15",
       "greenBagStock": 34,
@@ -509,7 +519,7 @@
       "lastSync": "4 mins ago"
     },
     {
-      "id": "K-BLR-04",
+      "id": "K-BLR-05",
       "location": "New Thippasandra Main",
       "ward": "Ward 15",
       "greenBagStock": 170,
@@ -519,24 +529,14 @@
       "lastSync": "Just now"
     },
     {
-      "id": "K-BLR-05",
-      "location": "Jeevan Bima Nagar Bus Stand",
-      "ward": "Ward 16",
-      "greenBagStock": 18,
-      "blueBagStock": 42,
-      "binFillPct": 79,
-      "online": false,
-      "lastSync": "38 mins ago"
-    },
-    {
       "id": "K-BLR-06",
-      "location": "Koramangala 4th Block Park",
-      "ward": "Ward 17",
-      "greenBagStock": 112,
-      "blueBagStock": 98,
-      "binFillPct": 53,
+      "location": "Domlur BDA Complex",
+      "ward": "Ward 15",
+      "greenBagStock": 65,
+      "blueBagStock": 52,
+      "binFillPct": 76,
       "online": true,
-      "lastSync": "3 mins ago"
+      "lastSync": "5 mins ago"
     }
   ],
   "flaggedBags": [
@@ -617,8 +617,8 @@
       "id": "NOTIF-1",
       "recipientRole": "resident",
       "recipientId": "RES-1042",
-      "title": "Worker Dispatched for Complaint CMP-2026-081",
-      "message": "Ramesh Kumar (EL-W-108) is in transit to Green Glen Apartments for your doorstep pickup.",
+      "title": "Worker Dispatched for Station Issue CMP-2026-081",
+      "message": "Ramesh Kumar (EL-W-108) is in transit to Indiranagar Kiosk Station #01 for bin clearance.",
       "timestamp": "2026-11-28T11:30:00.000Z",
       "read": false,
       "type": "status_updated",
@@ -639,7 +639,7 @@
       "recipientRole": "worker",
       "recipientId": "EL-W-108",
       "title": "New Priority Task Assigned: CMP-2026-081",
-      "message": "Doorstep pickup at Flat 402 Green Glen Apartments (Priya Sharma).",
+      "message": "Kiosk maintenance & bin clearance at Indiranagar 100ft Station (K-BLR-01).",
       "timestamp": "2026-11-28T10:00:00.000Z",
       "read": false,
       "type": "complaint_assigned",

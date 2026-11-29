@@ -123,7 +123,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     },
     {
       id: 'earnings',
-      label: 'Earnings & Commission',
+      label: 'Stipend & Operations',
       icon: <IndianRupee className="h-4 w-4 shrink-0" />,
       page: 'worker' as PageId,
     },

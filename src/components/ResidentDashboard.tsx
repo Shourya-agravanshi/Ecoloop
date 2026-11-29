@@ -362,11 +362,10 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
           <button
             type="button"
             onClick={() => setActiveTab('overview')}
-            className={`flex items-center gap-2 border-b-2 pb-3 transition-colors whitespace-nowrap ${
-              activeTab === 'overview'
-                ? 'border-[#2E7D32] text-[#2E7D32] dark:border-emerald-400 dark:text-emerald-400'
-                : 'border-transparent text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
-            }`}
+            className={`flex items-center gap-2 border-b-2 pb-3 transition-colors whitespace-nowrap ${activeTab === 'overview'
+              ? 'border-[#2E7D32] text-[#2E7D32] dark:border-emerald-400 dark:text-emerald-400'
+              : 'border-transparent text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
+              }`}
           >
             <Wallet className="h-4 w-4" />
             <span>Wallet & Waste Insights</span>
@@ -375,11 +374,10 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
           <button
             type="button"
             onClick={() => setActiveTab('leaderboard')}
-            className={`flex items-center gap-2 border-b-2 pb-3 transition-colors whitespace-nowrap ${
-              activeTab === 'leaderboard'
-                ? 'border-[#2E7D32] text-[#2E7D32] dark:border-emerald-400 dark:text-emerald-400'
-                : 'border-transparent text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
-            }`}
+            className={`flex items-center gap-2 border-b-2 pb-3 transition-colors whitespace-nowrap ${activeTab === 'leaderboard'
+              ? 'border-[#2E7D32] text-[#2E7D32] dark:border-emerald-400 dark:text-emerald-400'
+              : 'border-transparent text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
+              }`}
           >
             <Trophy className="h-4 w-4 text-amber-500" />
             <span>Leaderboard & Rewards</span>
@@ -391,11 +389,10 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
           <button
             type="button"
             onClick={() => setActiveTab('complaints')}
-            className={`flex items-center gap-2 border-b-2 pb-3 transition-colors whitespace-nowrap ${
-              activeTab === 'complaints'
-                ? 'border-[#2E7D32] text-[#2E7D32] dark:border-emerald-400 dark:text-emerald-400'
-                : 'border-transparent text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
-            }`}
+            className={`flex items-center gap-2 border-b-2 pb-3 transition-colors whitespace-nowrap ${activeTab === 'complaints'
+              ? 'border-[#2E7D32] text-[#2E7D32] dark:border-emerald-400 dark:text-emerald-400'
+              : 'border-transparent text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
+              }`}
           >
             <MessageSquare className="h-4 w-4" />
             <span>My Complaints & Requests ({complaints.length})</span>
@@ -404,11 +401,10 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
           <button
             type="button"
             onClick={() => setActiveTab('notifications')}
-            className={`flex items-center gap-2 border-b-2 pb-3 transition-colors whitespace-nowrap ${
-              activeTab === 'notifications'
-                ? 'border-[#2E7D32] text-[#2E7D32] dark:border-emerald-400 dark:text-emerald-400'
-                : 'border-transparent text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
-            }`}
+            className={`flex items-center gap-2 border-b-2 pb-3 transition-colors whitespace-nowrap ${activeTab === 'notifications'
+              ? 'border-[#2E7D32] text-[#2E7D32] dark:border-emerald-400 dark:text-emerald-400'
+              : 'border-transparent text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
+              }`}
           >
             <Bell className="h-4 w-4" />
             <span>Notifications</span>
@@ -422,11 +418,10 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
           <button
             type="button"
             onClick={() => setActiveTab('profile')}
-            className={`flex items-center gap-2 border-b-2 pb-3 transition-colors whitespace-nowrap ${
-              activeTab === 'profile'
-                ? 'border-[#2E7D32] text-[#2E7D32] dark:border-emerald-400 dark:text-emerald-400'
-                : 'border-transparent text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
-            }`}
+            className={`flex items-center gap-2 border-b-2 pb-3 transition-colors whitespace-nowrap ${activeTab === 'profile'
+              ? 'border-[#2E7D32] text-[#2E7D32] dark:border-emerald-400 dark:text-emerald-400'
+              : 'border-transparent text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
+              }`}
           >
             <User className="h-4 w-4" />
             <span>My Profile & Settings</span>
@@ -764,17 +759,16 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
                     key={filter}
                     type="button"
                     onClick={() => setBagFilter(filter)}
-                    className={`min-h-[34px] rounded-lg px-3 py-1 text-xs font-semibold transition-colors ${
-                      bagFilter === filter
-                        ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-white'
-                        : 'text-slate-600 hover:text-slate-900 dark:text-slate-300'
-                    }`}
+                    className={`min-h-[34px] rounded-lg px-3 py-1 text-xs font-semibold transition-colors ${bagFilter === filter
+                      ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-white'
+                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-300'
+                      }`}
                   >
                     {filter === 'all'
                       ? t.filterAll
                       : filter === 'green'
-                      ? t.filterGreen
-                      : t.filterBlue}
+                        ? t.filterGreen
+                        : t.filterBlue}
                   </button>
                 ))}
               </div>
@@ -808,16 +802,14 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
                         </td>
                         <td className="px-4 py-3.5">
                           <span
-                            className={`inline-flex items-center gap-1.5 text-xs font-semibold ${
-                              record.bagColor === 'green'
-                                ? 'text-[#2E7D32] dark:text-emerald-400'
-                                : 'text-[#1565C0] dark:text-blue-400'
-                            }`}
+                            className={`inline-flex items-center gap-1.5 text-xs font-semibold ${record.bagColor === 'green'
+                              ? 'text-[#2E7D32] dark:text-emerald-400'
+                              : 'text-[#1565C0] dark:text-blue-400'
+                              }`}
                           >
                             <span
-                              className={`h-2.5 w-2.5 rounded-sm ${
-                                record.bagColor === 'green' ? 'bg-[#2E7D32]' : 'bg-[#1565C0]'
-                              }`}
+                              className={`h-2.5 w-2.5 rounded-sm ${record.bagColor === 'green' ? 'bg-[#2E7D32]' : 'bg-[#1565C0]'
+                                }`}
                               aria-hidden="true"
                             />
                             <span>{record.bagColor === 'green' ? 'Green' : 'Blue'}</span>
@@ -831,13 +823,12 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
                         </td>
                         <td className="px-4 py-3.5">
                           <span
-                            className={`inline-flex rounded-md px-2 py-0.5 text-xs font-semibold ${
-                              record.band === 'full'
-                                ? 'bg-emerald-50 text-[#2E7D32] dark:bg-emerald-950/60 dark:text-emerald-300'
-                                : record.band === 'half'
+                            className={`inline-flex rounded-md px-2 py-0.5 text-xs font-semibold ${record.band === 'full'
+                              ? 'bg-emerald-50 text-[#2E7D32] dark:bg-emerald-950/60 dark:text-emerald-300'
+                              : record.band === 'half'
                                 ? 'bg-amber-50 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
                                 : 'bg-red-50 text-red-700 dark:bg-red-950/60 dark:text-red-300'
-                            }`}
+                              }`}
                           >
                             {bandInfo.labelEn}
                           </span>
@@ -888,11 +879,10 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
                     key={st}
                     type="button"
                     onClick={() => setComplaintStatusFilter(st)}
-                    className={`rounded-lg px-2.5 py-1 text-xs font-bold capitalize transition-colors ${
-                      complaintStatusFilter === st
-                        ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-white'
-                        : 'text-slate-600 hover:text-slate-900 dark:text-slate-300'
-                    }`}
+                    className={`rounded-lg px-2.5 py-1 text-xs font-bold capitalize transition-colors ${complaintStatusFilter === st
+                      ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-white'
+                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-300'
+                      }`}
                   >
                     {st === 'all' ? 'All' : st.replace('_', ' ')}
                   </button>
@@ -936,13 +926,12 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
                           {item.category}
                         </span>
                         <span
-                          className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${
-                            item.status === 'resolved'
-                              ? 'bg-emerald-100 text-[#2E7D32] dark:bg-emerald-950/60 dark:text-emerald-300'
-                              : item.status === 'in_progress'
+                          className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${item.status === 'resolved'
+                            ? 'bg-emerald-100 text-[#2E7D32] dark:bg-emerald-950/60 dark:text-emerald-300'
+                            : item.status === 'in_progress'
                               ? 'bg-blue-100 text-[#1565C0] dark:bg-blue-950/60 dark:text-blue-300'
                               : 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
-                          }`}
+                            }`}
                         >
                           {item.status.replace('_', ' ')}
                         </span>
@@ -972,27 +961,24 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
                       </div>
 
                       <div
-                        className={`h-0.5 flex-1 mx-2 ${
-                          item.assignedWorkerId || item.status === 'in_progress' || item.status === 'resolved'
-                            ? 'bg-[#2E7D32]'
-                            : 'bg-slate-200 dark:bg-slate-700'
-                        }`}
+                        className={`h-0.5 flex-1 mx-2 ${item.assignedWorkerId || item.status === 'in_progress' || item.status === 'resolved'
+                          ? 'bg-[#2E7D32]'
+                          : 'bg-slate-200 dark:bg-slate-700'
+                          }`}
                       />
 
                       {/* Step 2: Assigned */}
                       <div
-                        className={`flex items-center gap-2 font-bold ${
-                          item.assignedWorkerId || item.status === 'in_progress' || item.status === 'resolved'
-                            ? 'text-[#2E7D32] dark:text-emerald-400'
-                            : 'text-slate-400'
-                        }`}
+                        className={`flex items-center gap-2 font-bold ${item.assignedWorkerId || item.status === 'in_progress' || item.status === 'resolved'
+                          ? 'text-[#2E7D32] dark:text-emerald-400'
+                          : 'text-slate-400'
+                          }`}
                       >
                         <div
-                          className={`flex h-6 w-6 items-center justify-center rounded-full ${
-                            item.assignedWorkerId || item.status === 'in_progress' || item.status === 'resolved'
-                              ? 'bg-[#2E7D32] text-white'
-                              : 'bg-slate-200 text-slate-600 dark:bg-slate-800'
-                          }`}
+                          className={`flex h-6 w-6 items-center justify-center rounded-full ${item.assignedWorkerId || item.status === 'in_progress' || item.status === 'resolved'
+                            ? 'bg-[#2E7D32] text-white'
+                            : 'bg-slate-200 text-slate-600 dark:bg-slate-800'
+                            }`}
                         >
                           <Truck className="h-3.5 w-3.5" />
                         </div>
@@ -1000,25 +986,22 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
                       </div>
 
                       <div
-                        className={`h-0.5 flex-1 mx-2 ${
-                          item.status === 'resolved' ? 'bg-[#2E7D32]' : 'bg-slate-200 dark:bg-slate-700'
-                        }`}
+                        className={`h-0.5 flex-1 mx-2 ${item.status === 'resolved' ? 'bg-[#2E7D32]' : 'bg-slate-200 dark:bg-slate-700'
+                          }`}
                       />
 
                       {/* Step 3: Resolved */}
                       <div
-                        className={`flex items-center gap-2 font-bold ${
-                          item.status === 'resolved'
-                            ? 'text-[#2E7D32] dark:text-emerald-400'
-                            : 'text-slate-400'
-                        }`}
+                        className={`flex items-center gap-2 font-bold ${item.status === 'resolved'
+                          ? 'text-[#2E7D32] dark:text-emerald-400'
+                          : 'text-slate-400'
+                          }`}
                       >
                         <div
-                          className={`flex h-6 w-6 items-center justify-center rounded-full ${
-                            item.status === 'resolved'
-                              ? 'bg-[#2E7D32] text-white'
-                              : 'bg-slate-200 text-slate-600 dark:bg-slate-800'
-                          }`}
+                          className={`flex h-6 w-6 items-center justify-center rounded-full ${item.status === 'resolved'
+                            ? 'bg-[#2E7D32] text-white'
+                            : 'bg-slate-200 text-slate-600 dark:bg-slate-800'
+                            }`}
                         >
                           <CheckCircle2 className="h-3.5 w-3.5" />
                         </div>
@@ -1090,11 +1073,10 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
               <div
                 key={n.id}
                 onClick={() => store.markNotificationAsRead(n.id)}
-                className={`cursor-pointer rounded-xl border p-4 transition-colors ${
-                  n.read
-                    ? 'border-slate-200 bg-white text-slate-700 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300'
-                    : 'border-emerald-200 bg-emerald-50/50 text-slate-900 dark:border-emerald-900/60 dark:bg-emerald-950/20 dark:text-white font-semibold'
-                }`}
+                className={`cursor-pointer rounded-xl border p-4 transition-colors ${n.read
+                  ? 'border-slate-200 bg-white text-slate-700 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300'
+                  : 'border-emerald-200 bg-emerald-50/50 text-slate-900 dark:border-emerald-900/60 dark:bg-emerald-950/20 dark:text-white font-semibold'
+                  }`}
               >
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
@@ -1192,11 +1174,10 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
                   store.updateResidentProfile(residentId, { privacyHideFlat: updatedVal });
                   showToast(updatedVal ? 'Flat number hidden on leaderboard' : 'Flat number visible on leaderboard');
                 }}
-                className={`px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 shrink-0 ${
-                  profile.privacyHideFlat
-                    ? 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 border border-amber-300 dark:border-amber-700'
-                    : 'bg-white text-slate-700 dark:bg-slate-800 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-slate-100'
-                }`}
+                className={`px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 shrink-0 ${profile.privacyHideFlat
+                  ? 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 border border-amber-300 dark:border-amber-700'
+                  : 'bg-white text-slate-700 dark:bg-slate-800 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-slate-100'
+                  }`}
               >
                 <span>{profile.privacyHideFlat ? '🛡️ Flat Hidden ("Flat Protected")' : 'Visible: ' + (profile.apartment || 'Flat')}</span>
               </button>

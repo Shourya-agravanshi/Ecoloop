@@ -170,7 +170,7 @@ app.post('/api/complaints', (req: Request, res: Response) => {
       residentPhone: residentPhone || '+91 90000 00000',
       residentAddress: residentAddress || 'Indiranagar',
       ward: ward || 'Ward 14',
-      category: category || 'Missed Doorstep Pickup',
+      category: category || 'Kiosk Machine Offline / Full',
       title,
       description,
       photoUrl,

@@ -50,7 +50,7 @@ export const RecyclingVerificationModal: React.FC<RecyclingVerificationModalProp
   );
   const [selectedActivity, setSelectedActivity] = useState<RecyclingActivityType>('plastic');
   const [weightKg, setWeightKg] = useState<string>('3.5');
-  const [notes, setNotes] = useState<string>('Clean dry recyclable materials weighed & verified at doorstep collection.');
+  const [notes, setNotes] = useState<string>('Clean dry recyclable materials weighed & verified at society kiosk station.');
   const [successInfo, setSuccessInfo] = useState<{ pointsAwarded: number; residentName: string } | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 

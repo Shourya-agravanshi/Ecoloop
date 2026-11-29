@@ -87,7 +87,7 @@ export const WorkerDashboard: React.FC<WorkerDashboardProps> = ({
     store.getComplaintsForWorker(workerId)
   );
   const [kiosks, setKiosks] = useState<KioskRecord[]>(store.getKiosks());
-  const [weeklyCommission, setWeeklyCommission] = useState<number>(2140);
+  const [monthlyStipend, setMonthlyStipend] = useState<number>(workerProfile?.monthlyStipend || 6500);
   const [taskFilter, setTaskFilter] = useState<'all' | 'pending' | 'in_progress' | 'resolved'>('all');
 
   // Update Status Modal
@@ -105,7 +105,9 @@ export const WorkerDashboard: React.FC<WorkerDashboardProps> = ({
 
   useEffect(() => {
     const unsubscribe = store.subscribe(() => {
-      setWorkerProfile(store.getWorkerById(workerId) || store.getWorkers()[0]);
+      const p = store.getWorkerById(workerId) || store.getWorkers()[0];
+      setWorkerProfile(p);
+      if (p?.monthlyStipend) setMonthlyStipend(p.monthlyStipend);
       setAssignedComplaints(store.getComplaintsForWorker(workerId));
       setKiosks(store.getKiosks());
     });
@@ -235,7 +237,7 @@ export const WorkerDashboard: React.FC<WorkerDashboardProps> = ({
           </div>
           <div className="flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-bold text-emerald-900 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300">
             <IndianRupee className="h-4 w-4 text-[#2E7D32]" />
-            <span>Week Payout: ₹{weeklyCommission}</span>
+            <span>Monthly Stipend: ₹{monthlyStipend.toLocaleString('en-IN')}</span>
           </div>
         </div>
       </div>
@@ -655,52 +657,63 @@ export const WorkerDashboard: React.FC<WorkerDashboardProps> = ({
       {activeTab === 'earnings' && (
         <div className="space-y-6">
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-            {/* Commission Card */}
+            {/* Monthly Kiosk Stipend Card */}
             <div className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
               <div className="flex items-center justify-between text-slate-500">
                 <span className="text-xs font-bold uppercase tracking-wider">
-                  Weekly Collection Payout
+                  Monthly Kiosk Honorarium
                 </span>
                 <IndianRupee className="h-5 w-5 text-[#2E7D32]" />
               </div>
               <div className="mt-3 font-mono-num text-3xl font-extrabold text-slate-900 dark:text-white">
-                ₹{weeklyCommission.toFixed(2)}
+                ₹{monthlyStipend.toFixed(2)}
               </div>
               <p className="mt-1 text-xs text-[#2E7D32] dark:text-emerald-400 font-semibold">
-                Credited directly to linked Aadhaar bank account
+                Guaranteed monthly grant · Kiosk-only pilot model
               </p>
               <div className="mt-4 space-y-2 border-t border-slate-100 pt-3 text-xs text-slate-600 dark:border-slate-800 dark:text-slate-400">
                 <div className="flex justify-between">
-                  <span>Dry Segregated (Blue):</span>
-                  <span className="font-bold text-slate-900 dark:text-white">₹3.50 / kg</span>
+                  <span>Kiosk Servicing & Bin Clearance:</span>
+                  <span className="font-bold text-slate-900 dark:text-white">₹4,000.00</span>
                 </div>
                 <div className="flex justify-between">
-                  <span>Wet Compostable (Green):</span>
-                  <span className="font-bold text-slate-900 dark:text-white">₹1.50 / kg</span>
+                  <span>Bag Restocking & Hygiene:</span>
+                  <span className="font-bold text-slate-900 dark:text-white">₹2,500.00</span>
+                </div>
+                <div className="flex justify-between text-slate-400">
+                  <span>Doorstep Commission:</span>
+                  <span className="font-bold text-rose-500">None (Kiosk Only)</span>
                 </div>
               </div>
             </div>
 
-            {/* Monthly Stipend Card */}
+            {/* DBT Disbursement Card */}
             <div className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
               <div className="flex items-center justify-between text-slate-500">
                 <span className="text-xs font-bold uppercase tracking-wider">
-                  Monthly Kiosk Stipend
+                  Aadhaar DBT Disbursement
                 </span>
                 <BadgeCheck className="h-5 w-5 text-[#1565C0]" />
               </div>
               <div className="mt-3 font-mono-num text-3xl font-extrabold text-slate-900 dark:text-white">
-                ₹6,500.00
+                Verified
               </div>
               <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                Fixed monthly grant for kiosk maintenance & dispenser support
+                Direct benefit transfer to linked Aadhaar bank account
               </p>
-              <div className="mt-4 border-t border-slate-100 pt-3 text-xs text-slate-600 dark:border-slate-800 dark:text-slate-400">
-                Next disbursement date: <span className="font-bold text-slate-900 dark:text-white">01 Dec 2026</span>
+              <div className="mt-4 space-y-1.5 border-t border-slate-100 pt-3 text-xs text-slate-600 dark:border-slate-800 dark:text-slate-400">
+                <div className="flex justify-between">
+                  <span>Next Disbursement:</span>
+                  <span className="font-bold text-slate-900 dark:text-white">01 Dec 2026</span>
+                </div>
+                <div className="flex justify-between">
+                  <span>Disbursement Cycle:</span>
+                  <span className="font-bold text-emerald-600 dark:text-emerald-400">Monthly Direct Deposit</span>
+                </div>
               </div>
             </div>
 
-            {/* Total Bags Checked */}
+            {/* Total Tasks Completed */}
             <div className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
               <div className="flex items-center justify-between text-slate-500">
                 <span className="text-xs font-bold uppercase tracking-wider">
@@ -712,7 +725,7 @@ export const WorkerDashboard: React.FC<WorkerDashboardProps> = ({
                 {workerProfile?.completedTasksCount || 148}
               </div>
               <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                Kiosk maintenance rounds and community issue tickets closed
+                Kiosk maintenance rounds, bag dispenser refills & bin clearances
               </p>
               <div className="mt-4 border-t border-slate-100 pt-3 text-xs font-semibold text-[#2E7D32] dark:border-slate-800 dark:text-emerald-400">
                 Quality Rating: 4.9 / 5.0 (Zone Rank #1)
@@ -720,14 +733,14 @@ export const WorkerDashboard: React.FC<WorkerDashboardProps> = ({
             </div>
           </div>
 
-          {/* Weekly Collection Chart */}
+          {/* Weekly Kiosk Clearance & Service Chart */}
           <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
             <div className="mb-5">
               <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">
-                {t.workerChartTitle}
+                Weekly Kiosk Operations & Clearance Activity
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Daily volume and earnings credited over the current cycle
+                Daily volume cleared from society kiosks and maintenance rounds completed
               </p>
             </div>
 
@@ -770,14 +783,14 @@ export const WorkerDashboard: React.FC<WorkerDashboardProps> = ({
                   <Bar
                     yAxisId="left"
                     dataKey="kgCollected"
-                    name="Weight (kg)"
+                    name="Kiosk Waste Cleared (kg)"
                     fill="#2E7D32"
                     radius={[6, 6, 0, 0]}
                   />
                   <Bar
                     yAxisId="right"
-                    dataKey="earningsInr"
-                    name="Earnings (₹)"
+                    dataKey="serviceRounds"
+                    name="Service Visits"
                     fill="#1565C0"
                     radius={[6, 6, 0, 0]}
                   />

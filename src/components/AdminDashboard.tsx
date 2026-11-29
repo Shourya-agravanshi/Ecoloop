@@ -331,7 +331,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       status: 'active',
       assignedTasksCount: 0,
       completedTasksCount: 0,
-      weeklyCommission: 0,
+      monthlyStipend: 6500,
     });
 
     setShowAddWorkerModal(false);
@@ -340,7 +340,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       username: '',
       phone: '',
       email: '',
-      role: 'Collection Partner',
+      role: 'Kiosk Attendant',
       zone: 'Indiranagar Zone (Ward 14)',
     });
     showToast(language === 'hi' ? 'नया कार्यकर्ता पंजीकृत हुआ' : 'New worker registered successfully');
@@ -1913,8 +1913,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     <span className="font-mono font-bold text-slate-900 dark:text-white">₹3.00 / kg</span>
                   </div>
                   <div className="flex justify-between">
-                    <span>Worker Kiosk Clearance Commission:</span>
-                    <span className="font-mono font-bold text-slate-900 dark:text-white">₹3.50 dry / ₹1.50 wet</span>
+                    <span>Doorstep Commission:</span>
+                    <span className="font-semibold text-rose-600 dark:text-rose-400">None (Kiosk-Only Pilot)</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span>Worker Monthly Honorarium:</span>
+                    <span className="font-mono font-bold text-slate-900 dark:text-white">₹6,500.00 / mo</span>
                   </div>
                   <div className="flex justify-between">
                     <span>Minimum Purity for Full Pay:</span>

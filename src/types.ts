@@ -59,7 +59,8 @@ export interface WorkerWeeklyPoint {
   day: string;
   dayHi: string;
   kgCollected: number;
-  earningsInr: number;
+  serviceRounds?: number;
+  earningsInr?: number;
 }
 
 export interface AdminKpi {
@@ -139,8 +140,7 @@ export type ComplaintCategory =
   | 'Damaged / Missing Bag Rolls'
   | 'Purity Score Dispute'
   | 'Illegal Dumping in Ward'
-  | 'General Inquiry / Other'
-  | 'Missed Doorstep Pickup';
+  | 'General Inquiry / Other';
 
 export interface ComplaintUpdate {
   id: string;
@@ -213,7 +213,8 @@ export interface WorkerProfile {
   status: 'active' | 'on_break' | 'offline';
   assignedTasksCount: number;
   completedTasksCount: number;
-  weeklyCommission: number;
+  monthlyStipend?: number;
+  weeklyCommission?: number;
   registeredDate: string;
 }
 
@@ -226,14 +227,14 @@ export interface AppNotification {
   timestamp: string;
   read: boolean;
   type:
-    | 'complaint_created'
-    | 'complaint_assigned'
-    | 'status_updated'
-    | 'payout_processed'
-    | 'alert'
-    | 'points_credited'
-    | 'certificate_issued'
-    | 'reward_redeemed';
+  | 'complaint_created'
+  | 'complaint_assigned'
+  | 'status_updated'
+  | 'payout_processed'
+  | 'alert'
+  | 'points_credited'
+  | 'certificate_issued'
+  | 'reward_redeemed';
   linkId?: string;
 }
 

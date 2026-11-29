@@ -248,13 +248,13 @@ export const WORKER_INITIAL_PICKUPS: PickupTask[] = [
 ];
 
 export const WORKER_WEEKLY_STATS: WorkerWeeklyPoint[] = [
-  { day: 'Mon', dayHi: 'सोम', kgCollected: 62, earningsInr: 248 },
-  { day: 'Tue', dayHi: 'मंगल', kgCollected: 74, earningsInr: 304 },
-  { day: 'Wed', dayHi: 'बुध', kgCollected: 69, earningsInr: 276 },
-  { day: 'Thu', dayHi: 'गुरु', kgCollected: 85, earningsInr: 352 },
-  { day: 'Fri', dayHi: 'शुक्र', kgCollected: 91, earningsInr: 384 },
-  { day: 'Sat', dayHi: 'शनि', kgCollected: 108, earningsInr: 446 },
-  { day: 'Sun', dayHi: 'रवि', kgCollected: 54, earningsInr: 210 },
+  { day: 'Mon', dayHi: 'सोम', kgCollected: 62, serviceRounds: 4 },
+  { day: 'Tue', dayHi: 'मंगल', kgCollected: 74, serviceRounds: 5 },
+  { day: 'Wed', dayHi: 'बुध', kgCollected: 69, serviceRounds: 4 },
+  { day: 'Thu', dayHi: 'गुरु', kgCollected: 85, serviceRounds: 6 },
+  { day: 'Fri', dayHi: 'शुक्र', kgCollected: 91, serviceRounds: 6 },
+  { day: 'Sat', dayHi: 'शनि', kgCollected: 108, serviceRounds: 7 },
+  { day: 'Sun', dayHi: 'रवि', kgCollected: 54, serviceRounds: 3 },
 ];
 
 export const ADMIN_KPIS: AdminKpi[] = [
@@ -327,10 +327,10 @@ export const ADMIN_PARTICIPATION_SERIES = [
 ];
 
 export const ADMIN_CONTAMINATION_SERIES = [
-  { ward: 'Ward 14', before: 41, after: 15 },
-  { ward: 'Ward 15', before: 37, after: 18 },
-  { ward: 'Ward 16', before: 44, after: 19 },
-  { ward: 'Ward 17', before: 33, after: 16 },
+  { ward: 'Ward 14 (Indiranagar)', before: 41, after: 15 },
+  { ward: 'Ward 14 (HAL & CMH)', before: 38, after: 14 },
+  { ward: 'Ward 15 (Domlur)', before: 44, after: 18 },
+  { ward: 'Ward 15 (Thippasandra)', before: 37, after: 16 },
 ];
 
 export const ADMIN_DIVERSION_SERIES = [
@@ -374,6 +374,16 @@ export const ADMIN_KIOSKS: KioskRecord[] = [
   },
   {
     id: 'K-BLR-03',
+    location: 'HAL 2nd Stage (12th Main)',
+    ward: 'Ward 14',
+    greenBagStock: 112,
+    blueBagStock: 98,
+    binFillPct: 53,
+    online: true,
+    lastSync: '3 mins ago',
+  },
+  {
+    id: 'K-BLR-04',
     location: 'Domlur Flyover Market',
     ward: 'Ward 15',
     greenBagStock: 34,
@@ -383,7 +393,7 @@ export const ADMIN_KIOSKS: KioskRecord[] = [
     lastSync: '4 mins ago',
   },
   {
-    id: 'K-BLR-04',
+    id: 'K-BLR-05',
     location: 'New Thippasandra Main',
     ward: 'Ward 15',
     greenBagStock: 170,
@@ -393,24 +403,14 @@ export const ADMIN_KIOSKS: KioskRecord[] = [
     lastSync: 'Just now',
   },
   {
-    id: 'K-BLR-05',
-    location: 'Jeevan Bima Nagar Bus Stand',
-    ward: 'Ward 16',
-    greenBagStock: 18,
-    blueBagStock: 42,
-    binFillPct: 79,
-    online: false,
-    lastSync: '38 mins ago',
-  },
-  {
     id: 'K-BLR-06',
-    location: 'Koramangala 4th Block Park',
-    ward: 'Ward 17',
-    greenBagStock: 112,
-    blueBagStock: 98,
-    binFillPct: 53,
+    location: 'Domlur BDA Complex',
+    ward: 'Ward 15',
+    greenBagStock: 65,
+    blueBagStock: 52,
+    binFillPct: 76,
     online: true,
-    lastSync: '3 mins ago',
+    lastSync: '5 mins ago',
   },
 ];
 
