@@ -64,78 +64,75 @@ export function getPurityBand(purityPct: number): {
   };
 }
 
-export const RESIDENT_DEPOSITS: DepositRecord[] = [
-  {
-    id: 'DEP-908',
-    date: '12 Nov 2026',
-    kioskName: 'Indiranagar 100ft Rd',
-    bagColor: 'blue',
-    weightKg: 3.4,
-    purityPct: 96,
-    band: 'full',
-    rewardInr: 40.8,
-  },
-  {
-    id: 'DEP-904',
-    date: '10 Nov 2026',
-    kioskName: 'Indiranagar 100ft Rd',
-    bagColor: 'green',
-    weightKg: 4.8,
-    purityPct: 94,
-    band: 'full',
-    rewardInr: 14.4,
-  },
-  {
-    id: 'DEP-897',
-    date: '07 Nov 2026',
-    kioskName: 'CMH Road Metro',
-    bagColor: 'blue',
-    weightKg: 2.6,
-    purityPct: 91,
-    band: 'full',
-    rewardInr: 31.2,
-  },
-  {
-    id: 'DEP-889',
-    date: '04 Nov 2026',
-    kioskName: 'Indiranagar 100ft Rd',
-    bagColor: 'green',
-    weightKg: 5.2,
-    purityPct: 93,
-    band: 'full',
-    rewardInr: 15.6,
-  },
-  {
-    id: 'DEP-881',
-    date: '01 Nov 2026',
-    kioskName: 'Indiranagar 100ft Rd',
-    bagColor: 'blue',
-    weightKg: 4.1,
-    purityPct: 93,
-    band: 'full',
-    rewardInr: 49.2,
-  },
-  {
-    id: 'DEP-872',
-    date: '28 Oct 2026',
-    kioskName: 'Domlur Flyover Kiosk',
-    bagColor: 'blue',
-    weightKg: 3.0,
-    purityPct: 92,
-    band: 'full',
-    rewardInr: 36.0,
-  },
-  {
-    id: 'DEP-864',
-    date: '24 Oct 2026',
-    kioskName: 'Indiranagar 100ft Rd',
-    bagColor: 'green',
-    weightKg: 4.5,
-    purityPct: 92,
-    band: 'full',
-    rewardInr: 13.5,
-  },
-];
+export function buildDepositRecord(
+  id: string,
+  date: string,
+  kioskName: string,
+  bagColor: 'green' | 'blue',
+  weightKg: number,
+  purityPct: number
+): DepositRecord {
+  const clampedPurity = Math.max(0, Math.min(100, Math.round(purityPct)));
+  const bandInfo = getPurityBand(clampedPurity);
+  const rewardInr = Number((weightKg * SAMPLE_RATES[bagColor] * bandInfo.factor).toFixed(2));
+  return {
+    id,
+    date,
+    kioskName,
+    bagColor,
+    weightKg: Number(weightKg.toFixed(1)),
+    purityPct: clampedPurity,
+    band: bandInfo.band,
+    rewardInr,
+  };
+}
+
+export const RESIDENT_DEPOSITS_BY_ID: Record<string, DepositRecord[]> = {
+  'RES-1042': [
+    buildDepositRecord('DEP-908', '12 Nov 2026', 'Indiranagar 100ft Rd', 'blue', 3.4, 96),
+    buildDepositRecord('DEP-904', '10 Nov 2026', 'Indiranagar 100ft Rd', 'green', 4.8, 94),
+    buildDepositRecord('DEP-897', '07 Nov 2026', 'CMH Road Metro', 'blue', 2.6, 91),
+    buildDepositRecord('DEP-889', '04 Nov 2026', 'Indiranagar 100ft Rd', 'green', 5.2, 84),
+    buildDepositRecord('DEP-881', '01 Nov 2026', 'Indiranagar 100ft Rd', 'blue', 4.1, 93),
+    buildDepositRecord('DEP-872', '28 Oct 2026', 'Domlur Flyover Kiosk', 'blue', 3.0, 76),
+    buildDepositRecord('DEP-864', '24 Oct 2026', 'Indiranagar 100ft Rd', 'green', 4.5, 58),
+    buildDepositRecord('DEP-859', '19 Oct 2026', 'CMH Road Metro', 'blue', 2.9, 92),
+  ],
+  'RES-1043': [
+    buildDepositRecord('DEP-912', '14 Nov 2026', 'CMH Road Metro', 'blue', 3.2, 88),
+    buildDepositRecord('DEP-905', '11 Nov 2026', 'Indiranagar 100ft Rd', 'green', 4.0, 92),
+    buildDepositRecord('DEP-899', '08 Nov 2026', 'CMH Road Metro', 'blue', 2.4, 64),
+    buildDepositRecord('DEP-890', '03 Nov 2026', 'CMH Road Metro', 'green', 5.0, 79),
+    buildDepositRecord('DEP-875', '29 Oct 2026', 'Indiranagar 100ft Rd', 'blue', 3.8, 46),
+    buildDepositRecord('DEP-861', '22 Oct 2026', 'CMH Road Metro', 'green', 4.2, 91),
+  ],
+  'RES-1044': [
+    buildDepositRecord('DEP-915', '15 Nov 2026', 'Indiranagar 100ft Rd', 'blue', 4.6, 98),
+    buildDepositRecord('DEP-907', '12 Nov 2026', 'Indiranagar 100ft Rd', 'green', 5.5, 95),
+    buildDepositRecord('DEP-896', '08 Nov 2026', 'CMH Road Metro', 'blue', 3.9, 94),
+    buildDepositRecord('DEP-885', '04 Nov 2026', 'Indiranagar 100ft Rd', 'green', 4.8, 87),
+    buildDepositRecord('DEP-878', '30 Oct 2026', 'Indiranagar 100ft Rd', 'blue', 4.1, 96),
+    buildDepositRecord('DEP-869', '25 Oct 2026', 'Indiranagar 100ft Rd', 'green', 5.1, 92),
+  ],
+  'RES-1045': [
+    buildDepositRecord('DEP-910', '13 Nov 2026', 'Indiranagar 100ft Rd', 'blue', 2.2, 74),
+    buildDepositRecord('DEP-902', '09 Nov 2026', 'CMH Road Metro', 'green', 3.6, 62),
+    buildDepositRecord('DEP-893', '05 Nov 2026', 'Indiranagar 100ft Rd', 'blue', 1.8, 35),
+    buildDepositRecord('DEP-882', '31 Oct 2026', 'Indiranagar 100ft Rd', 'green', 4.1, 54),
+    buildDepositRecord('DEP-871', '26 Oct 2026', 'CMH Road Metro', 'blue', 2.7, 91),
+    buildDepositRecord('DEP-860', '20 Oct 2026', 'Indiranagar 100ft Rd', 'green', 3.3, 48),
+  ],
+  'RES-1046': [
+    buildDepositRecord('DEP-916', '15 Nov 2026', 'Domlur Flyover Kiosk', 'blue', 5.2, 99),
+    buildDepositRecord('DEP-911', '13 Nov 2026', 'Domlur Flyover Kiosk', 'green', 6.4, 97),
+    buildDepositRecord('DEP-900', '09 Nov 2026', 'New Thippasandra Main', 'blue', 4.5, 95),
+    buildDepositRecord('DEP-891', '05 Nov 2026', 'Domlur Flyover Kiosk', 'green', 5.8, 93),
+    buildDepositRecord('DEP-880', '01 Nov 2026', 'Domlur Flyover Kiosk', 'blue', 4.9, 89),
+    buildDepositRecord('DEP-870', '27 Oct 2026', 'New Thippasandra Main', 'green', 5.4, 96),
+  ],
+};
+
+export const RESIDENT_DEPOSITS: DepositRecord[] = RESIDENT_DEPOSITS_BY_ID['RES-1042'];
 
 export const RESIDENT_PURITY_ISSUES: PurityIssue[] = [
   {
@@ -173,16 +170,135 @@ export const RESIDENT_PURITY_ISSUES: PurityIssue[] = [
   },
 ];
 
-export const RESIDENT_8WEEK_PURITY: WeeklyPurityPoint[] = [
-  { week: 'Wk 1', weekHi: 'सप्ताह 1', purity: 91, target: 90 },
-  { week: 'Wk 2', weekHi: 'सप्ताह 2', purity: 92, target: 90 },
-  { week: 'Wk 3', weekHi: 'सप्ताह 3', purity: 91, target: 90 },
-  { week: 'Wk 4', weekHi: 'सप्ताह 4', purity: 93, target: 90 },
-  { week: 'Wk 5', weekHi: 'सप्ताह 5', purity: 93, target: 90 },
-  { week: 'Wk 6', weekHi: 'सप्ताह 6', purity: 94, target: 90 },
-  { week: 'Wk 7', weekHi: 'सप्ताह 7', purity: 95, target: 90 },
-  { week: 'Wk 8', weekHi: 'सप्ताह 8', purity: 96, target: 90 },
-];
+export const RESIDENT_8WEEK_PURITY_BY_ID: Record<string, WeeklyPurityPoint[]> = {
+  'RES-1042': [
+    { week: 'Wk 1', weekHi: 'सप्ताह 1', purity: 66, target: 90 },
+    { week: 'Wk 2', weekHi: 'सप्ताह 2', purity: 73, target: 90 },
+    { week: 'Wk 3', weekHi: 'सप्ताह 3', purity: 79, target: 90 },
+    { week: 'Wk 4', weekHi: 'सप्ताह 4', purity: 84, target: 90 },
+    { week: 'Wk 5', weekHi: 'सप्ताह 5', purity: 81, target: 90 },
+    { week: 'Wk 6', weekHi: 'सप्ताह 6', purity: 91, target: 90 },
+    { week: 'Wk 7', weekHi: 'सप्ताह 7', purity: 94, target: 90 },
+    { week: 'Wk 8', weekHi: 'सप्ताह 8', purity: 96, target: 90 },
+  ],
+  'RES-1043': [
+    { week: 'Wk 1', weekHi: 'सप्ताह 1', purity: 54, target: 90 },
+    { week: 'Wk 2', weekHi: 'सप्ताह 2', purity: 62, target: 90 },
+    { week: 'Wk 3', weekHi: 'सप्ताह 3', purity: 71, target: 90 },
+    { week: 'Wk 4', weekHi: 'सप्ताह 4', purity: 68, target: 90 },
+    { week: 'Wk 5', weekHi: 'सप्ताह 5', purity: 79, target: 90 },
+    { week: 'Wk 6', weekHi: 'सप्ताह 6', purity: 83, target: 90 },
+    { week: 'Wk 7', weekHi: 'सप्ताह 7', purity: 92, target: 90 },
+    { week: 'Wk 8', weekHi: 'सप्ताह 8', purity: 88, target: 90 },
+  ],
+  'RES-1044': [
+    { week: 'Wk 1', weekHi: 'सप्ताह 1', purity: 82, target: 90 },
+    { week: 'Wk 2', weekHi: 'सप्ताह 2', purity: 86, target: 90 },
+    { week: 'Wk 3', weekHi: 'सप्ताह 3', purity: 90, target: 90 },
+    { week: 'Wk 4', weekHi: 'सप्ताह 4', purity: 87, target: 90 },
+    { week: 'Wk 5', weekHi: 'सप्ताह 5', purity: 94, target: 90 },
+    { week: 'Wk 6', weekHi: 'सप्ताह 6', purity: 95, target: 90 },
+    { week: 'Wk 7', weekHi: 'सप्ताह 7', purity: 96, target: 90 },
+    { week: 'Wk 8', weekHi: 'सप्ताह 8', purity: 98, target: 90 },
+  ],
+  'RES-1045': [
+    { week: 'Wk 1', weekHi: 'सप्ताह 1', purity: 42, target: 90 },
+    { week: 'Wk 2', weekHi: 'सप्ताह 2', purity: 48, target: 90 },
+    { week: 'Wk 3', weekHi: 'सप्ताह 3', purity: 56, target: 90 },
+    { week: 'Wk 4', weekHi: 'सप्ताह 4', purity: 38, target: 90 },
+    { week: 'Wk 5', weekHi: 'सप्ताह 5', purity: 54, target: 90 },
+    { week: 'Wk 6', weekHi: 'सप्ताह 6', purity: 62, target: 90 },
+    { week: 'Wk 7', weekHi: 'सप्ताह 7', purity: 71, target: 90 },
+    { week: 'Wk 8', weekHi: 'सप्ताह 8', purity: 74, target: 90 },
+  ],
+  'RES-1046': [
+    { week: 'Wk 1', weekHi: 'सप्ताह 1', purity: 85, target: 90 },
+    { week: 'Wk 2', weekHi: 'सप्ताह 2', purity: 89, target: 90 },
+    { week: 'Wk 3', weekHi: 'सप्ताह 3', purity: 91, target: 90 },
+    { week: 'Wk 4', weekHi: 'सप्ताह 4', purity: 93, target: 90 },
+    { week: 'Wk 5', weekHi: 'सप्ताह 5', purity: 95, target: 90 },
+    { week: 'Wk 6', weekHi: 'सप्ताह 6', purity: 96, target: 90 },
+    { week: 'Wk 7', weekHi: 'सप्ताह 7', purity: 97, target: 90 },
+    { week: 'Wk 8', weekHi: 'सप्ताह 8', purity: 99, target: 90 },
+  ],
+};
+
+export const RESIDENT_8WEEK_PURITY: WeeklyPurityPoint[] = RESIDENT_8WEEK_PURITY_BY_ID['RES-1042'];
+
+export interface CalculatedPurityStats {
+  deposits: DepositRecord[];
+  weeklyPurity: WeeklyPurityPoint[];
+  averagePurityPct: number;
+  weightedPurityPct: number;
+  latestWeekPurityPct: number;
+  payoutBandLabel: string;
+  payoutBandSummary: string;
+  fullPayCount: number;
+  totalDepositsCount: number;
+}
+
+export function calculateResidentPurityStats(
+  residentId: string,
+  customDeposits?: DepositRecord[]
+): CalculatedPurityStats {
+  const deposits =
+    customDeposits ||
+    RESIDENT_DEPOSITS_BY_ID[residentId] || [
+      buildDepositRecord(`DEP-${residentId}-1`, '14 Nov 2026', 'Indiranagar 100ft Rd', 'blue', 2.4, 88),
+      buildDepositRecord(`DEP-${residentId}-2`, '10 Nov 2026', 'Indiranagar 100ft Rd', 'green', 3.1, 79),
+    ];
+
+  const weeklyPurity: WeeklyPurityPoint[] =
+    RESIDENT_8WEEK_PURITY_BY_ID[residentId] ||
+    deposits
+      .slice()
+      .reverse()
+      .map((d, idx) => ({
+        week: `Wk ${idx + 1}`,
+        weekHi: `सप्ताह ${idx + 1}`,
+        purity: d.purityPct,
+        target: 90,
+      }));
+
+  const count = deposits.length;
+  const averagePurityPct =
+    count > 0
+      ? Number((deposits.reduce((sum, d) => sum + d.purityPct, 0) / count).toFixed(1))
+      : 0;
+
+  const totalWeight = deposits.reduce((sum, d) => sum + d.weightKg, 0);
+  const weightedPurityPct =
+    totalWeight > 0
+      ? Number(
+          (deposits.reduce((sum, d) => sum + d.purityPct * d.weightKg, 0) / totalWeight).toFixed(1)
+        )
+      : averagePurityPct;
+
+  const latestWeekPurityPct =
+    weeklyPurity.length > 0 ? weeklyPurity[weeklyPurity.length - 1].purity : averagePurityPct;
+
+  const fullPayCount = deposits.filter((d) => d.purityPct >= 90).length;
+  const bandInfo = getPurityBand(averagePurityPct);
+
+  const payoutBandSummary =
+    averagePurityPct >= 90
+      ? `Full payout band (${fullPayCount}/${count} bags 90%+)`
+      : averagePurityPct >= 60
+      ? `${bandInfo.labelEn} · ${fullPayCount}/${count} bags at 90%+`
+      : `${bandInfo.labelEn} · Sort dry & wet separately for 90%+`;
+
+  return {
+    deposits,
+    weeklyPurity,
+    averagePurityPct,
+    weightedPurityPct,
+    latestWeekPurityPct,
+    payoutBandLabel: bandInfo.labelEn,
+    payoutBandSummary,
+    fullPayCount,
+    totalDepositsCount: count,
+  };
+}
 
 export const WORKER_INITIAL_PICKUPS: PickupTask[] = [
   {

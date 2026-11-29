@@ -48,9 +48,8 @@ import {
   YAxis,
 } from 'recharts';
 import {
+  calculateResidentPurityStats,
   getPurityBand,
-  RESIDENT_8WEEK_PURITY,
-  RESIDENT_DEPOSITS,
   RESIDENT_PURITY_ISSUES,
 } from '../data/mockData';
 import { TRANSLATIONS } from '../i18n';
@@ -361,7 +360,12 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
     showToast('All notifications marked as read');
   };
 
-  const filteredDeposits = RESIDENT_DEPOSITS.filter((d) =>
+  const purityStats = calculateResidentPurityStats(residentId);
+  const displayTotalKg =
+    profile.id === 'RES-1042' ? computedTotalKg : profile.totalKgRecycled || 0;
+  const computedCo2SavedKg = Number((displayTotalKg * 0.8).toFixed(1));
+
+  const filteredDeposits = purityStats.deposits.filter((d) =>
     bagFilter === 'all' ? true : d.bagColor === bagFilter
   );
 
@@ -602,10 +606,18 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
                 </div>
                 <div className="mt-3">
                   <p className="font-mono-num text-3xl font-bold text-slate-900 dark:text-white">
-                    {(RESIDENT_8WEEK_PURITY.reduce((acc, curr) => acc + curr.purity, 0) / RESIDENT_8WEEK_PURITY.length).toFixed(1)}%
+                    {purityStats.averagePurityPct.toFixed(1)}%
                   </p>
-                  <p className="mt-1 text-xs font-medium text-[#2E7D32] dark:text-emerald-400">
-                    100% full payout band (90%+ target exceeded)
+                  <p
+                    className={`mt-1 text-xs font-medium ${
+                      purityStats.averagePurityPct >= 90
+                        ? 'text-[#2E7D32] dark:text-emerald-400'
+                        : purityStats.averagePurityPct >= 60
+                        ? 'text-amber-700 dark:text-amber-400'
+                        : 'text-rose-600 dark:text-rose-400'
+                    }`}
+                  >
+                    {purityStats.payoutBandSummary}
                   </p>
                 </div>
               </div>
@@ -632,7 +644,7 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
                 </div>
                 <div className="mt-3">
                   <p className="font-mono-num text-3xl font-bold text-slate-900 dark:text-white">
-                    114.2 kg
+                    {computedCo2SavedKg} kg
                   </p>
                   <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
                     {t.landfillSub}
@@ -701,14 +713,14 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
                   </p>
                 </div>
                 <span className="font-mono-num text-sm font-semibold text-[#2E7D32] dark:text-emerald-400">
-                  Week 8: {RESIDENT_8WEEK_PURITY[RESIDENT_8WEEK_PURITY.length - 1]?.purity || 96}%
+                  Week {purityStats.weeklyPurity.length}: {purityStats.latestWeekPurityPct}%
                 </span>
               </div>
 
               <div className="h-72 w-full">
                 <ResponsiveContainer width="100%" height="100%">
                   <LineChart
-                    data={RESIDENT_8WEEK_PURITY}
+                    data={purityStats.weeklyPurity}
                     margin={{ top: 10, right: 16, left: -12, bottom: 0 }}
                   >
                     <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} vertical={false} />
@@ -719,7 +731,7 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
                       tickLine={false}
                     />
                     <YAxis
-                      domain={[50, 100]}
+                      domain={[30, 100]}
                       tick={{ fill: axisTickColor, fontSize: 12 }}
                       axisLine={false}
                       tickLine={false}
