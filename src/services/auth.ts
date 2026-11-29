@@ -1,6 +1,19 @@
 import type { AuthUser, UserRole } from '../types';
 
 const SESSION_STORAGE_KEY = 'ecoloop_auth_session';
+const LOGIN_ATTEMPTS_STORAGE_KEY = 'ecoloop_login_attempts';
+
+// Maximum login attempts allowed within the sliding window
+export const MAX_LOGIN_ATTEMPTS = 5;
+// Window duration: 10 minutes (600,000 ms)
+export const LOCKOUT_WINDOW_MS = 10 * 60 * 1000;
+
+export interface RateLimitStatus {
+  isLocked: boolean;
+  attemptsLeft: number;
+  remainingSeconds: number;
+  lockoutEndTime?: number;
+}
 
 // Predefined accounts with demo credentials
 export const DEMO_ACCOUNTS: Record<
@@ -57,6 +70,9 @@ export interface LoginResult {
   success: boolean;
   user?: AuthUser;
   error?: string;
+  isLocked?: boolean;
+  attemptsLeft?: number;
+  remainingSeconds?: number;
 }
 
 class AuthService {
@@ -78,6 +94,78 @@ class AuthService {
       }
     } catch {
       // Ignore storage errors in restricted environments
+    }
+  }
+
+  // Rate Limiting Logic: Max 5 attempts within 10 minutes (600,000 ms)
+  private getAttemptTimestamps(): number[] {
+    try {
+      if (typeof localStorage === 'undefined') return [];
+      const raw = localStorage.getItem(LOGIN_ATTEMPTS_STORAGE_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        const now = Date.now();
+        // Filter out attempts older than the 10-minute sliding window
+        return parsed.filter((ts) => typeof ts === 'number' && now - ts < LOCKOUT_WINDOW_MS);
+      }
+      return [];
+    } catch {
+      return [];
+    }
+  }
+
+  private saveAttemptTimestamps(timestamps: number[]): void {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(LOGIN_ATTEMPTS_STORAGE_KEY, JSON.stringify(timestamps));
+      }
+    } catch {
+      // Ignore
+    }
+  }
+
+  public getRateLimitStatus(): RateLimitStatus {
+    const attempts = this.getAttemptTimestamps();
+    if (attempts.length >= MAX_LOGIN_ATTEMPTS) {
+      // Oldest attempt in the 5-attempt burst window determines unlock time
+      const oldestAttempt = Math.min(...attempts);
+      const lockoutEndTime = oldestAttempt + LOCKOUT_WINDOW_MS;
+      const remainingMs = Math.max(0, lockoutEndTime - Date.now());
+      const remainingSeconds = Math.ceil(remainingMs / 1000);
+
+      if (remainingSeconds > 0) {
+        return {
+          isLocked: true,
+          attemptsLeft: 0,
+          remainingSeconds,
+          lockoutEndTime,
+        };
+      }
+    }
+
+    const attemptsLeft = Math.max(0, MAX_LOGIN_ATTEMPTS - attempts.length);
+    return {
+      isLocked: false,
+      attemptsLeft,
+      remainingSeconds: 0,
+    };
+  }
+
+  private recordFailedAttempt(): RateLimitStatus {
+    const attempts = this.getAttemptTimestamps();
+    attempts.push(Date.now());
+    this.saveAttemptTimestamps(attempts);
+    return this.getRateLimitStatus();
+  }
+
+  public clearRateLimit(): void {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.removeItem(LOGIN_ATTEMPTS_STORAGE_KEY);
+      }
+    } catch {
+      // Ignore
     }
   }
 
@@ -109,22 +197,51 @@ class AuthService {
     passwordInput: string,
     expectedRole?: UserRole
   ): LoginResult {
+    // 1. Check rate limit first
+    const rateLimit = this.getRateLimitStatus();
+    if (rateLimit.isLocked) {
+      const minutes = Math.floor(rateLimit.remainingSeconds / 60);
+      const seconds = rateLimit.remainingSeconds % 60;
+      const timeStr = minutes > 0 ? `${minutes}m ${seconds}s` : `${seconds}s`;
+      return {
+        success: false,
+        isLocked: true,
+        attemptsLeft: 0,
+        remainingSeconds: rateLimit.remainingSeconds,
+        error: `Too many failed login attempts (maximum 5 tries allowed in 10 minutes). Access is temporarily locked. Please try again in ${timeStr}.`,
+      };
+    }
+
     const cleanUsername = usernameInput.trim().toLowerCase();
     const cleanPassword = passwordInput.trim();
 
     const account = DEMO_ACCOUNTS[cleanUsername];
 
     if (!account) {
+      const updatedLimit = this.recordFailedAttempt();
+      const remainingMsg = updatedLimit.isLocked
+        ? 'Maximum 5 attempts reached. Locked for 10 minutes.'
+        : `${updatedLimit.attemptsLeft} attempt${updatedLimit.attemptsLeft === 1 ? '' : 's'} remaining before temporary lockout.`;
       return {
         success: false,
-        error: 'Invalid username or password. Please verify your credentials.',
+        isLocked: updatedLimit.isLocked,
+        attemptsLeft: updatedLimit.attemptsLeft,
+        remainingSeconds: updatedLimit.remainingSeconds,
+        error: `Invalid username or password. ${remainingMsg}`,
       };
     }
 
     if (account.passwordHash !== cleanPassword) {
+      const updatedLimit = this.recordFailedAttempt();
+      const remainingMsg = updatedLimit.isLocked
+        ? 'Maximum 5 attempts reached. Locked for 10 minutes.'
+        : `${updatedLimit.attemptsLeft} attempt${updatedLimit.attemptsLeft === 1 ? '' : 's'} remaining before temporary lockout.`;
       return {
         success: false,
-        error: 'Incorrect password. Please try again.',
+        isLocked: updatedLimit.isLocked,
+        attemptsLeft: updatedLimit.attemptsLeft,
+        remainingSeconds: updatedLimit.remainingSeconds,
+        error: `Incorrect password. ${remainingMsg}`,
       };
     }
 
@@ -135,11 +252,18 @@ class AuthService {
         worker: 'Worker',
         resident: 'Resident',
       };
+      const updatedLimit = this.recordFailedAttempt();
       return {
         success: false,
+        isLocked: updatedLimit.isLocked,
+        attemptsLeft: updatedLimit.attemptsLeft,
+        remainingSeconds: updatedLimit.remainingSeconds,
         error: `Access Denied: Account '${cleanUsername}' is registered as a ${roleNames[account.role]}, not ${roleNames[expectedRole]}.`,
       };
     }
+
+    // Successful login: clear failed attempt history
+    this.clearRateLimit();
 
     // Generate secure session token representation (in-memory only for current page lifecycle)
     const token = `eco_${account.role}_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
