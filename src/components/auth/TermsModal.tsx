@@ -157,7 +157,7 @@ export const TermsModal: React.FC<TermsModalProps> = ({
               <span>4. Rewards and Payments</span>
             </h3>
             <ul className="pl-7 list-disc space-y-1 text-xs sm:text-sm text-slate-600 dark:text-slate-300">
-              <li>Reward rates are shown in the app and may change with notice.</li>
+              <li>Reward rates are shown in the app (₹3.00/kg for green biodegradable waste and ₹12.00/kg for blue dry recyclables) and may change with notice.</li>
               <li>A reward is earned only after a bag passes the purity check.</li>
               <li>Bags that fail the check or contain severe contamination may receive reduced or no reward.</li>
               <li>Payouts are made through UPI or an approved payment partner. EcoLoop does not hold your money.</li>

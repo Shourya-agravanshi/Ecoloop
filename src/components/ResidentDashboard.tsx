@@ -705,6 +705,49 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
             </section>
           </div>
 
+          {/* Official Reward Payout Rates Banner */}
+          <div className="rounded-2xl border border-emerald-200 bg-gradient-to-r from-emerald-50/80 via-teal-50/60 to-blue-50/80 p-4 dark:border-emerald-900/50 dark:from-emerald-950/30 dark:via-slate-900 dark:to-blue-950/30 shadow-2xs">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#2E7D32] text-white font-extrabold text-sm shadow-xs shrink-0">
+                  ₹
+                </span>
+                <div>
+                  <h3 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider">
+                    {language === 'hi' ? 'आधिकारिक बैग इनाम दरें (Kiosk Payout Rates)' : 'Kiosk Deposit Reward Rates'}
+                  </h3>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    {language === 'hi'
+                      ? 'कियोस्क पर शुद्धता जांच के बाद तुरंत EcoLoop वॉलेट में जमा'
+                      : 'Credited directly to EcoLoop wallet upon automated AI purity verification'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5">
+                <div className="flex items-center gap-2 rounded-xl bg-white/90 px-3 py-1.5 border border-emerald-200 dark:bg-slate-800 dark:border-emerald-900/60 shadow-2xs">
+                  <span className="h-3 w-3 rounded-full bg-[#2E7D32] shrink-0" />
+                  <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                    {language === 'hi' ? 'हरा बैग (गीला कचरा)' : 'Green Bag (Wet)'}:
+                  </span>
+                  <span className="font-mono font-extrabold text-[#2E7D32] dark:text-emerald-400 text-xs">
+                    ₹3.00 / kg
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-2 rounded-xl bg-white/90 px-3 py-1.5 border border-blue-200 dark:bg-slate-800 dark:border-blue-900/60 shadow-2xs">
+                  <span className="h-3 w-3 rounded-full bg-[#1565C0] shrink-0" />
+                  <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                    {language === 'hi' ? 'नीला बैग (सूखा कचरा)' : 'Blue Bag (Dry)'}:
+                  </span>
+                  <span className="font-mono font-extrabold text-[#1565C0] dark:text-blue-400 text-xs">
+                    ₹12.00 / kg
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
+
           {/* Recent Bag Deposits Table */}
           <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
             <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
