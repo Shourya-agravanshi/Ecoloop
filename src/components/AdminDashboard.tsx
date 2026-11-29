@@ -12,6 +12,8 @@ import {
   EyeOff,
   FileCheck,
   Filter,
+  History,
+  IndianRupee,
   Layers,
   MapPin,
   MessageSquare,
@@ -28,6 +30,7 @@ import {
   UserCheck,
   UserPlus,
   Users,
+  Wallet,
   Wifi,
   WifiOff,
   Scale,
@@ -71,12 +74,15 @@ import type {
   Language,
   LeaderboardEntry,
   LeaderboardPeriod,
+  PayoutRecord,
   PointsRuleConfig,
   RecyclingActivityType,
   RecyclingVerificationRecord,
   RedeemableReward,
   ResidentProfile,
   RewardRedemption,
+  WalletTransactionRecord,
+  WithdrawalStatus,
   WorkerProfile,
   WorkerRoleType,
 } from '../types';
@@ -84,8 +90,8 @@ import type {
 interface AdminDashboardProps {
   language: Language;
   darkMode: boolean;
-  activeSubTab?: 'overview' | 'complaints' | 'residents' | 'workers' | 'gamification' | 'settings';
-  onSubTabChange?: (tab: 'overview' | 'complaints' | 'residents' | 'workers' | 'gamification' | 'settings') => void;
+  activeSubTab?: 'overview' | 'payouts' | 'complaints' | 'residents' | 'workers' | 'gamification' | 'settings';
+  onSubTabChange?: (tab: 'overview' | 'payouts' | 'complaints' | 'residents' | 'workers' | 'gamification' | 'settings') => void;
 }
 
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({
@@ -95,10 +101,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   onSubTabChange,
 }) => {
   const t = TRANSLATIONS[language];
-  const [internalTab, setInternalTab] = useState<'overview' | 'complaints' | 'residents' | 'workers' | 'gamification' | 'settings'>('overview');
+  const [internalTab, setInternalTab] = useState<'overview' | 'payouts' | 'complaints' | 'residents' | 'workers' | 'gamification' | 'settings'>('overview');
   const activeTab = externalSubTab || internalTab;
 
-  const setActiveTab = (tab: 'overview' | 'complaints' | 'residents' | 'workers' | 'gamification' | 'settings') => {
+  const setActiveTab = (tab: 'overview' | 'payouts' | 'complaints' | 'residents' | 'workers' | 'gamification' | 'settings') => {
     setInternalTab(tab);
     if (onSubTabChange) onSubTabChange(tab);
   };
@@ -109,6 +115,23 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [complaints, setComplaints] = useState<Complaint[]>(store.getComplaints());
   const [kiosks, setKiosks] = useState<KioskRecord[]>(store.getKiosks());
   const [flaggedBags, setFlaggedBags] = useState<FlaggedBagRecord[]>(store.getFlaggedBags());
+  const [payouts, setPayouts] = useState<PayoutRecord[]>(store.getPayouts());
+  const [walletTransactions, setWalletTransactions] = useState<WalletTransactionRecord[]>(
+    store.getWalletTransactions()
+  );
+
+  // Admin Payout Review / Adjustment State
+  const [payoutStatusFilter, setPayoutStatusFilter] = useState<'all' | WithdrawalStatus>('all');
+  const [rejectModalPayout, setRejectModalPayout] = useState<{
+    payout: PayoutRecord;
+    action: 'reject' | 'fail';
+  } | null>(null);
+  const [rejectReason, setRejectReason] = useState('');
+  const [processingPayoutId, setProcessingPayoutId] = useState<string | null>(null);
+  const [adjustResidentId, setAdjustResidentId] = useState<string>('RES-1042');
+  const [adjustAmount, setAdjustAmount] = useState<string>('');
+  const [adjustReason, setAdjustReason] = useState<string>('');
+  const [adjustSubmitting, setAdjustSubmitting] = useState(false);
 
   // Filter States
   const [kioskFilter, setKioskFilter] = useState<'all' | 'online' | 'offline'>('all');
@@ -189,7 +212,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   const [showVerificationModal, setShowVerificationModal] = useState(false);
 
-  const handleAdminVerify = (data: {
+  const handleAdminVerify = async (data: {
     residentId: string;
     workerId: string;
     workerName: string;
@@ -198,7 +221,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     weightKg?: number;
     notes?: string;
   }) => {
-    const res = store.verifyContribution({
+    const res = await store.verifyContribution({
       ...data,
       role: 'admin',
     });
@@ -210,37 +233,118 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           ? `सफलतापूर्वक सत्यापित: +${res.pointsAwarded} अंक प्रदान किए गए`
           : `Contribution certified! +${res.pointsAwarded} pts awarded.`
       );
+    } else {
+      showToast(`⚠️ ${res.error || 'Verification failed'}`);
     }
     return res;
   };
 
-  const handleUpdateRulePoints = (activity: RecyclingActivityType, pts: number) => {
-    store.updateSinglePointRule(activity, pts);
+  const handleUpdateRulePoints = async (activity: RecyclingActivityType, pts: number) => {
+    await store.updateSinglePointRule(activity, pts);
     setPointsConfig(store.getPointsConfig());
     setEditingRuleActivity(null);
     showToast(`Updated point rate for ${activity} to ${pts} points.`);
   };
 
-  const handleIssueCertificateSubmit = (e: React.FormEvent) => {
+  const handleIssueCertificateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const cert = store.issueCertificate(issueCertForm);
+    const res = await store.issueCertificate(issueCertForm);
     setShowIssueCertModal(false);
-    showToast(`🏆 Official Certificate "${cert.title}" successfully conferred to ${cert.recipientName}!`);
+    if (res.success && res.certificate) {
+      showToast(`🏆 Official Certificate "${res.certificate.title}" conferred to ${res.certificate.recipientName}!`);
+    } else {
+      showToast(`⚠️ ${res.error || 'Failed to issue certificate'}`);
+    }
+  };
+
+  const handlePayoutAction = async (
+    payoutId: string,
+    action: 'approve' | 'process' | 'complete',
+    reason?: string
+  ) => {
+    if (processingPayoutId) return;
+    setProcessingPayoutId(payoutId);
+    try {
+      const res = await store.adminTransitionWithdrawal(payoutId, action, reason);
+      if (res.success) {
+        showToast(`Withdrawal ${payoutId} updated to ${res.payout?.status}`);
+      } else {
+        showToast(`⚠️ ${res.error || 'Failed to update payout'}`);
+      }
+    } finally {
+      setProcessingPayoutId(null);
+    }
+  };
+
+  const handleConfirmRejectFail = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!rejectModalPayout || !rejectReason.trim() || processingPayoutId) return;
+    setProcessingPayoutId(rejectModalPayout.payout.id);
+    try {
+      const res = await store.adminTransitionWithdrawal(
+        rejectModalPayout.payout.id,
+        rejectModalPayout.action,
+        rejectReason.trim()
+      );
+      if (res.success) {
+        showToast(
+          `Withdrawal ${rejectModalPayout.payout.id} marked ${res.payout?.status} & ₹${rejectModalPayout.payout.amount.toFixed(2)} restored to resident wallet.`
+        );
+        setRejectModalPayout(null);
+        setRejectReason('');
+      } else {
+        showToast(`⚠️ ${res.error || 'Action failed'}`);
+      }
+    } finally {
+      setProcessingPayoutId(null);
+    }
+  };
+
+  const handleAdjustWalletSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (adjustSubmitting) return;
+    const delta = Number(adjustAmount);
+    if (!Number.isFinite(delta) || delta === 0 || !adjustReason.trim()) {
+      showToast('⚠️ Enter a valid non-zero amount and mandatory audit reason.');
+      return;
+    }
+    setAdjustSubmitting(true);
+    try {
+      const res = await store.adminAdjustWallet({
+        residentId: adjustResidentId,
+        amountDelta: delta,
+        reason: adjustReason.trim(),
+      });
+      if (res.success) {
+        setAdjustAmount('');
+        setAdjustReason('');
+        showToast(`Wallet adjusted cleanly. New balance: ₹${res.newBalance?.toFixed(2)}`);
+      } else {
+        showToast(`⚠️ ${res.error || 'Adjustment failed'}`);
+      }
+    } finally {
+      setAdjustSubmitting(false);
+    }
   };
 
   useEffect(() => {
-    const unsubscribe = store.subscribe(() => {
+    const syncLocal = () => {
       setResidents(store.getResidents());
       setWorkers(store.getWorkers());
       setComplaints(store.getComplaints());
       setKiosks(store.getKiosks());
       setFlaggedBags(store.getFlaggedBags());
+      setPayouts(store.getPayouts());
+      setWalletTransactions(store.getWalletTransactions());
       setPointsConfig(store.getPointsConfig());
       setCertificates(store.getAllCertificates());
       setVerifications(store.getVerifications());
       setRedemptions(store.getRedemptions());
       setAdminLeaderboard(store.getLeaderboard(adminLeaderboardPeriod));
-    });
+    };
+    syncLocal();
+    store.syncWithBackend();
+    const unsubscribe = store.subscribe(syncLocal);
     return unsubscribe;
   }, [adminLeaderboardPeriod]);
 
@@ -251,12 +355,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const pendingComplaints = complaints.filter((c) => c.status === 'pending').length;
   const resolvedComplaints = complaints.filter((c) => c.status === 'resolved').length;
   const inProgressComplaints = complaints.filter((c) => c.status === 'in_progress').length;
+  const pendingPayoutsCount = payouts.filter((p) => p.status === 'pending' || p.status === 'approved' || p.status === 'processing').length;
 
-  const handleReviewFlaggedBag = (
+  const handleReviewFlaggedBag = async (
     bagId: string,
     decision: 'approved_full' | 'confirmed_reduced' | 'rejected'
   ) => {
-    store.reviewFlaggedBag(bagId, decision);
+    await store.reviewFlaggedBag(bagId, decision);
     showToast(
       language === 'hi'
         ? `बैग समीक्षा अपडेट की गई: ${decision}`
@@ -271,11 +376,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setAssignPriority(complaint.priority || 'medium');
   };
 
-  const handleConfirmAssignment = (e: React.FormEvent) => {
+  const handleConfirmAssignment = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!assignModalComplaint || !selectedWorkerId) return;
 
-    store.assignComplaint(
+    await store.assignComplaint(
       assignModalComplaint.id,
       selectedWorkerId,
       assignNotes.trim() || undefined,
@@ -293,19 +398,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   const handleOpenRefillModal = (kiosk: KioskRecord) => {
     setRefillModalKiosk(kiosk);
-    // Auto-select worker assigned to this ward or first active worker
     const matchedWorker =
-      workers.find((w) => kiosk.ward.includes('15') ? w.zone.includes('15') : w.zone.includes('14')) ||
+      workers.find((w) => (kiosk.ward.includes('15') ? w.zone.includes('15') : w.zone.includes('14'))) ||
       workers[0];
     setRefillWorkerId(matchedWorker?.id || workers[0]?.id || '');
     setRefillAdminNotes(`Urgent dispenser restock: Remaining stock is ${kiosk.greenBagStock} Green / ${kiosk.blueBagStock} Blue rolls.`);
   };
 
-  const handleConfirmRefillDispatch = (e: React.FormEvent) => {
+  const handleConfirmRefillDispatch = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!refillModalKiosk || !refillWorkerId) return;
 
-    const res = store.dispatchWorkerToRefillKiosk(
+    const res = await store.dispatchWorkerToRefillKiosk(
       refillModalKiosk.id,
       refillWorkerId,
       refillAdminNotes.trim() || undefined
@@ -324,8 +428,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
   };
 
-  const handleSimulateBagUsage = (kioskId: string) => {
-    store.updateKioskStatus(kioskId, true, -15);
+  const handleSimulateBagUsage = async (kioskId: string) => {
+    await store.updateKioskStatus(kioskId, true, -15);
     showToast(
       language === 'hi'
         ? 'कियोस्क में 15 बैग उपयोग सिमुलेट किए गए'
@@ -333,11 +437,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     );
   };
 
-  const handleAddComment = (e: React.FormEvent) => {
+  const handleAddComment = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!detailComplaint || !addCommentText.trim()) return;
 
-    store.addComplaintComment(
+    await store.addComplaintComment(
       detailComplaint.id,
       'admin',
       'Municipal Administrator',
@@ -348,11 +452,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     showToast(language === 'hi' ? 'टिप्पणी जोड़ी गई' : 'Comment added to record');
   };
 
-  const handleCreateResident = (e: React.FormEvent) => {
+  const handleCreateResident = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newResidentForm.name || !newResidentForm.phone) return;
 
-    store.addResident({
+    const res = await store.addResident({
       ...newResidentForm,
       totalDeposits: 0,
       cleanStreak: 0,
@@ -361,24 +465,28 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       status: 'active',
     });
 
-    setShowAddResidentModal(false);
-    setNewResidentForm({
-      name: '',
-      username: '',
-      phone: '',
-      email: '',
-      address: '',
-      ward: 'Ward 14 (Indiranagar)',
-      apartment: '',
-    });
-    showToast(language === 'hi' ? 'नया निवासी पंजीकृत हुआ' : 'New resident registered successfully');
+    if (res.success) {
+      setShowAddResidentModal(false);
+      setNewResidentForm({
+        name: '',
+        username: '',
+        phone: '',
+        email: '',
+        address: '',
+        ward: 'Ward 14 (Indiranagar)',
+        apartment: '',
+      });
+      showToast(language === 'hi' ? 'नया निवासी पंजीकृत हुआ' : 'New resident enrolled & synced');
+    } else {
+      showToast(`⚠️ ${res.error || 'Failed to register resident'}`);
+    }
   };
 
-  const handleCreateWorker = (e: React.FormEvent) => {
+  const handleCreateWorker = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newWorkerForm.name || !newWorkerForm.phone) return;
 
-    store.addWorker({
+    const res = await store.addWorker({
       ...newWorkerForm,
       rating: 5.0,
       status: 'active',
@@ -387,16 +495,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       monthlyStipend: 6500,
     });
 
-    setShowAddWorkerModal(false);
-    setNewWorkerForm({
-      name: '',
-      username: '',
-      phone: '',
-      email: '',
-      role: 'Kiosk Attendant',
-      zone: 'Indiranagar Zone (Ward 14)',
-    });
-    showToast(language === 'hi' ? 'नया कार्यकर्ता पंजीकृत हुआ' : 'New worker registered successfully');
+    if (res.success) {
+      setShowAddWorkerModal(false);
+      setNewWorkerForm({
+        name: '',
+        username: '',
+        phone: '',
+        email: '',
+        role: 'Kiosk Attendant',
+        zone: 'Indiranagar Zone (Ward 14)',
+      });
+      showToast(language === 'hi' ? 'नया कार्यकर्ता पंजीकृत हुआ' : 'New worker registered & synced');
+    } else {
+      showToast(`⚠️ ${res.error || 'Failed to register worker'}`);
+    }
   };
 
   const filteredComplaints = complaints.filter((c) => {
@@ -652,6 +764,24 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           >
             <Layers className="h-4 w-4" />
             <span>Pilot Overview & Kiosks</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('payouts')}
+            className={`flex items-center gap-2 border-b-2 pb-3 transition-colors whitespace-nowrap ${
+              activeTab === 'payouts'
+                ? 'border-[#2E7D32] text-[#2E7D32] dark:border-emerald-400 dark:text-emerald-400'
+                : 'border-transparent text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
+            }`}
+          >
+            <Wallet className="h-4 w-4" />
+            <span>Withdrawals & Ledger</span>
+            {pendingPayoutsCount > 0 && (
+              <span className="rounded-full bg-amber-500 px-2 py-0.5 text-[10px] font-bold text-white">
+                {pendingPayoutsCount}
+              </span>
+            )}
           </button>
 
           <button
@@ -2079,6 +2209,303 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         </div>
       )}
 
+      {/* ===================== TAB 2: WITHDRAWALS & AUDIT LEDGER ===================== */}
+      {activeTab === 'payouts' && (
+        <div className="space-y-6">
+          {/* Payout Requests Management */}
+          <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <h2 className="font-display text-xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2">
+                  <IndianRupee className="h-5 w-5 text-[#2E7D32] dark:text-emerald-400" />
+                  <span>Resident UPI Withdrawal Requests ({payouts.length})</span>
+                </h2>
+                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                  Approve, process, complete, or reject withdrawals. Rejections &amp; failures atomically restore reserved funds.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center rounded-xl bg-slate-100 p-1 dark:bg-slate-800">
+                {(['all', 'pending', 'approved', 'processing', 'completed', 'rejected', 'failed'] as const).map((st) => (
+                  <button
+                    key={st}
+                    type="button"
+                    onClick={() => setPayoutStatusFilter(st)}
+                    className={`rounded-lg px-2.5 py-1 text-xs font-bold capitalize transition ${
+                      payoutStatusFilter === st
+                        ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-white'
+                        : 'text-slate-600 hover:text-slate-900 dark:text-slate-300'
+                    }`}
+                  >
+                    {st}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[850px] text-left text-sm">
+                <thead>
+                  <tr className="border-b border-slate-200 text-xs font-semibold text-slate-500 dark:border-slate-800 dark:text-slate-400">
+                    <th className="py-3 pr-4">Payout ID &amp; Date</th>
+                    <th className="px-4 py-3">Resident</th>
+                    <th className="px-4 py-3">UPI VPA &amp; UTR</th>
+                    <th className="px-4 py-3 text-right">Amount</th>
+                    <th className="px-4 py-3">Status</th>
+                    <th className="py-3 pl-4 text-right">Admin Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                  {payouts
+                    .filter((p) => payoutStatusFilter === 'all' || p.status === payoutStatusFilter)
+                    .map((p) => (
+                      <tr key={p.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
+                        <td className="py-3.5 pr-4">
+                          <p className="font-mono text-xs font-bold text-slate-900 dark:text-white">{p.id}</p>
+                          <p className="text-[11px] text-slate-400">
+                            {new Date(p.createdAt || p.timestamp).toLocaleString()}
+                          </p>
+                        </td>
+                        <td className="px-4 py-3.5">
+                          <p className="font-semibold text-slate-900 dark:text-white">
+                            {privacyMaskEnabled ? `${p.residentName.split(' ')[0]} •••` : p.residentName}
+                          </p>
+                          <p className="font-mono text-[11px] text-slate-400">{p.residentId}</p>
+                        </td>
+                        <td className="px-4 py-3.5 font-mono text-xs">
+                          <div className="text-slate-800 dark:text-slate-200">
+                            {privacyMaskEnabled ? `${p.upiId.slice(0, 3)}•••@${p.upiId.split('@')[1] || 'upi'}` : p.upiId}
+                          </div>
+                          <div className="text-[11px] text-slate-400">UTR: {p.utr}</div>
+                        </td>
+                        <td className="font-mono-num px-4 py-3.5 text-right font-extrabold text-slate-900 dark:text-white">
+                          ₹{p.amount.toFixed(2)}
+                        </td>
+                        <td className="px-4 py-3.5">
+                          <span
+                            className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-bold capitalize ${
+                              p.status === 'completed'
+                                ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                                : p.status === 'pending'
+                                ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                                : p.status === 'approved' || p.status === 'processing'
+                                ? 'bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300'
+                                : 'bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300'
+                            }`}
+                          >
+                            {p.status}
+                          </span>
+                          {(p.reviewNote || p.failureReason) && (
+                            <p className="mt-1 text-[11px] text-slate-500 max-w-xs truncate">
+                              {p.reviewNote || p.failureReason}
+                            </p>
+                          )}
+                        </td>
+                        <td className="py-3.5 pl-4 text-right">
+                          <div className="flex flex-wrap justify-end gap-1.5">
+                            {p.status === 'pending' && (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={processingPayoutId === p.id}
+                                  onClick={() => handlePayoutAction(p.id, 'approve', 'Verified & approved by Admin')}
+                                  className="rounded-lg bg-indigo-600 px-2.5 py-1 text-xs font-bold text-white hover:bg-indigo-700 disabled:opacity-50"
+                                >
+                                  Approve
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={processingPayoutId === p.id}
+                                  onClick={() => handlePayoutAction(p.id, 'complete', 'Instant IMPS settlement completed')}
+                                  className="rounded-lg bg-[#2E7D32] px-2.5 py-1 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-50"
+                                >
+                                  Complete
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={processingPayoutId === p.id}
+                                  onClick={() => {
+                                    setRejectModalPayout({ payout: p, action: 'reject' });
+                                    setRejectReason('');
+                                  }}
+                                  className="rounded-lg bg-rose-600 px-2.5 py-1 text-xs font-bold text-white hover:bg-rose-700 disabled:opacity-50"
+                                >
+                                  Reject
+                                </button>
+                              </>
+                            )}
+                            {p.status === 'approved' && (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={processingPayoutId === p.id}
+                                  onClick={() => handlePayoutAction(p.id, 'process', 'Dispatched to NPCI IMPS bank rail')}
+                                  className="rounded-lg bg-blue-600 px-2.5 py-1 text-xs font-bold text-white hover:bg-blue-700 disabled:opacity-50"
+                                >
+                                  Process
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={processingPayoutId === p.id}
+                                  onClick={() => handlePayoutAction(p.id, 'complete', 'Bank settlement verified')}
+                                  className="rounded-lg bg-[#2E7D32] px-2.5 py-1 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-50"
+                                >
+                                  Complete
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={processingPayoutId === p.id}
+                                  onClick={() => {
+                                    setRejectModalPayout({ payout: p, action: 'reject' });
+                                    setRejectReason('');
+                                  }}
+                                  className="rounded-lg bg-rose-600 px-2.5 py-1 text-xs font-bold text-white hover:bg-rose-700 disabled:opacity-50"
+                                >
+                                  Reject
+                                </button>
+                              </>
+                            )}
+                            {p.status === 'processing' && (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={processingPayoutId === p.id}
+                                  onClick={() => handlePayoutAction(p.id, 'complete', 'IMPS UTR settled')}
+                                  className="rounded-lg bg-[#2E7D32] px-2.5 py-1 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-50"
+                                >
+                                  Mark Completed
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={processingPayoutId === p.id}
+                                  onClick={() => {
+                                    setRejectModalPayout({ payout: p, action: 'fail' });
+                                    setRejectReason('Bank switch timeout — auto refund');
+                                  }}
+                                  className="rounded-lg bg-rose-600 px-2.5 py-1 text-xs font-bold text-white hover:bg-rose-700 disabled:opacity-50"
+                                >
+                                  Mark Failed
+                                </button>
+                              </>
+                            )}
+                            {(p.status === 'completed' || p.status === 'rejected' || p.status === 'failed') && (
+                              <span className="text-[11px] text-slate-400 font-semibold">
+                                Finalized
+                              </span>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          {/* Admin Audited Balance Adjustment */}
+          <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+            <h3 className="font-display text-lg font-bold text-slate-900 dark:text-white">
+              Administrative Wallet Adjustment (Audited)
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Every administrative credit or debit is permanently recorded with admin identity and mandatory reason.
+            </p>
+            <form onSubmit={handleAdjustWalletSubmit} className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-4">
+              <select
+                value={adjustResidentId}
+                onChange={(e) => setAdjustResidentId(e.target.value)}
+                className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              >
+                {residents.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.id} · {r.name} (₹{r.walletBalance.toFixed(2)})
+                  </option>
+                ))}
+              </select>
+              <input
+                type="number"
+                step="0.01"
+                required
+                placeholder="Amount (+credit or -debit)"
+                value={adjustAmount}
+                onChange={(e) => setAdjustAmount(e.target.value)}
+                className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              />
+              <input
+                type="text"
+                required
+                placeholder="Mandatory audit reason (e.g. Kiosk deposit dispute credit)"
+                value={adjustReason}
+                onChange={(e) => setAdjustReason(e.target.value)}
+                className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              />
+              <button
+                type="submit"
+                disabled={adjustSubmitting}
+                className="rounded-xl bg-[#2E7D32] px-4 py-2 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-50"
+              >
+                {adjustSubmitting ? 'Recording…' : 'Record Adjustment'}
+              </button>
+            </form>
+          </section>
+
+          {/* Immutable Global Financial Ledger */}
+          <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+            <div className="mb-3 flex items-center justify-between">
+              <div>
+                <h3 className="font-display text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                  <History className="h-5 w-5 text-emerald-600" />
+                  <span>Immutable Financial Transaction Audit Ledger ({walletTransactions.length})</span>
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Append-only financial history protected by SQLite immutability triggers
+                </p>
+              </div>
+            </div>
+            <div className="overflow-x-auto max-h-80 overflow-y-auto">
+              <table className="w-full min-w-[780px] text-left text-xs">
+                <thead>
+                  <tr className="border-b border-slate-200 text-slate-500 dark:border-slate-800 dark:text-slate-400">
+                    <th className="py-2 pr-3">Tx ID &amp; Time</th>
+                    <th className="px-3 py-2">Resident</th>
+                    <th className="px-3 py-2">Type</th>
+                    <th className="px-3 py-2 text-right">Prev → New Balance</th>
+                    <th className="px-3 py-2 text-right">Delta</th>
+                    <th className="py-2 pl-3">Actor &amp; Reason</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {walletTransactions.map((tx) => (
+                    <tr key={tx.id}>
+                      <td className="py-2.5 pr-3 font-mono">
+                        <div className="font-bold text-slate-900 dark:text-white">{tx.id}</div>
+                        <div className="text-[10px] text-slate-400">{new Date(tx.createdAt).toLocaleString()}</div>
+                      </td>
+                      <td className="px-3 py-2.5 font-mono font-semibold text-slate-700 dark:text-slate-300">
+                        {tx.residentId}
+                      </td>
+                      <td className="px-3 py-2.5 uppercase font-bold text-slate-600 dark:text-slate-300">
+                        {tx.type.replace('_', ' ')}
+                      </td>
+                      <td className="px-3 py-2.5 text-right font-mono text-slate-500">
+                        ₹{tx.previousBalance.toFixed(2)} → <strong className="text-slate-900 dark:text-white">₹{tx.resultingBalance.toFixed(2)}</strong>
+                      </td>
+                      <td className={`px-3 py-2.5 text-right font-mono font-bold ${tx.amount < 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
+                        {tx.amount >= 0 ? `+₹${tx.amount.toFixed(2)}` : `-₹${Math.abs(tx.amount).toFixed(2)}`}
+                      </td>
+                      <td className="py-2.5 pl-3 text-slate-600 dark:text-slate-300">
+                        <span className="font-semibold">[{tx.actorRole}] {tx.actorId}</span>
+                        {tx.reason && <span className="block text-[11px] text-slate-400">{tx.reason}</span>}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+      )}
+
       {/* ===================== TAB 5: DATA & SYSTEM SETTINGS ===================== */}
       {activeTab === 'settings' && (
         <section className="space-y-6">
@@ -2111,14 +2538,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </p>
                 <button
                   type="button"
-                  onClick={() => {
-                    store.resetToDefaults();
-                    showToast('Store reset to clean default demonstration data');
+                  onClick={async () => {
+                    await store.resetToDefaults();
+                    showToast('Central database reset to clean default demonstration data');
                   }}
                   className="mt-4 inline-flex items-center gap-2 rounded-lg bg-rose-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-rose-700"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
-                  <span>Reset All Local Storage Data</span>
+                  <span>Reset Database to Demo Defaults</span>
                 </button>
               </div>
 
@@ -2846,6 +3273,63 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   className="px-4 py-2 text-xs font-bold text-white bg-amber-500 hover:bg-amber-600 rounded-xl shadow-md transition"
                 >
                   Confer Certificate
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Reject / Fail Withdrawal Modal with Mandatory Reason */}
+      {rejectModalPayout && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-slate-900">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3 dark:border-slate-800">
+              <h3 className="font-display text-lg font-bold text-slate-900 dark:text-white">
+                {rejectModalPayout.action === 'reject' ? 'Reject Withdrawal & Refund' : 'Mark Withdrawal Failed & Refund'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setRejectModalPayout(null)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-800"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <form onSubmit={handleConfirmRejectFail} className="mt-4 space-y-3">
+              <p className="text-xs text-slate-600 dark:text-slate-300">
+                Withdrawal <strong className="font-mono">{rejectModalPayout.payout.id}</strong> for{' '}
+                <strong>₹{rejectModalPayout.payout.amount.toFixed(2)}</strong> will be marked as{' '}
+                <strong>{rejectModalPayout.action === 'reject' ? 'rejected' : 'failed'}</strong>, and{' '}
+                ₹{rejectModalPayout.payout.amount.toFixed(2)} will be atomically refunded to the resident&apos;s wallet.
+              </p>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
+                  Mandatory Audit Reason *
+                </label>
+                <textarea
+                  rows={3}
+                  required
+                  value={rejectReason}
+                  onChange={(e) => setRejectReason(e.target.value)}
+                  placeholder="Enter reason (e.g. Invalid beneficiary VPA or compliance hold)..."
+                  className="mt-1 block w-full rounded-xl border border-slate-300 bg-white p-2.5 text-xs text-slate-900 focus:border-[#2E7D32] focus:outline-hidden dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setRejectModalPayout(null)}
+                  className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={!rejectReason.trim() || processingPayoutId === rejectModalPayout.payout.id}
+                  className="rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white hover:bg-rose-700 disabled:opacity-50"
+                >
+                  Confirm Refund &amp; Update
                 </button>
               </div>
             </form>

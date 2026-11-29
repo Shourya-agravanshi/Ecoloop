@@ -23,6 +23,7 @@ import {
   Package,
   Phone,
   Plus,
+  RefreshCw,
   Scale,
   Send,
   ShieldCheck,
@@ -32,6 +33,7 @@ import {
   Upload,
   User,
   Wallet,
+  Wifi,
   X,
   XCircle,
 } from 'lucide-react';
@@ -65,15 +67,19 @@ import type {
   Language,
   LeaderboardEntry,
   LeaderboardPeriod,
+  PayoutRecord,
   PointsRuleConfig,
   RedeemableReward,
   ResidentProfile,
   RewardRedemption,
+  SyncStateInfo,
+  WalletTransactionRecord,
+  WithdrawalStatus,
 } from '../types';
 import { Leaderboard } from './Leaderboard';
 import { CertificatesModal } from './CertificatesModal';
 import { RewardsStoreModal } from './RewardsStoreModal';
-import { SecureUpiCheckoutModal } from './SecureUpiCheckoutModal';
+import { SecureUpiCheckoutModal, type WithdrawalSubmitResult } from './SecureUpiCheckoutModal';
 
 interface ResidentDashboardProps {
   language: Language;
@@ -106,44 +112,75 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
   const blueKg = 58.6;
   const computedTotalKg = Number((greenKg + blueKg).toFixed(1)); // Exactly 142.8 kg
 
-  // State from store
-  const [profile, setProfile] = useState<ResidentProfile>(() => {
-    const p = store.getResidentById(residentId) || store.getResidents()[0];
-    if (p && p.id === 'RES-1042') {
-      return { ...p, totalKgRecycled: 142.8, walletBalance: 955.8, lifetimeEarnings: 955.8 };
-    }
-    return p;
-  });
+  const emptyFallbackProfile: ResidentProfile = {
+    id: residentId,
+    name: currentUser?.name || 'Resident',
+    username: currentUser?.username || '',
+    phone: currentUser?.phone || '',
+    email: currentUser?.email || '',
+    address: '',
+    ward: 'Ward 14 (Indiranagar)',
+    apartment: '',
+    society: '',
+    totalDeposits: 0,
+    cleanStreak: 0,
+    walletBalance: 0,
+    reservedBalance: 0,
+    lifetimeEarnings: 0,
+    status: 'active',
+    registeredDate: '',
+    pointsWeekly: 0,
+    pointsMonthly: 0,
+    pointsAnnual: 0,
+    pointsAllTime: 0,
+    totalKgRecycled: 0,
+    badges: [],
+    privacyHideFlat: false,
+  };
+
+  // Authoritative state synchronized from centralized backend DB
+  const [profile, setProfile] = useState<ResidentProfile>(
+    () => store.getResidentById(residentId) || emptyFallbackProfile
+  );
   const [complaints, setComplaints] = useState<Complaint[]>(
-    store.getComplaintsForResident(residentId)
+    () => store.getComplaintsForResident(residentId)
   );
   const [notifications, setNotifications] = useState<AppNotification[]>(
-    store.getNotifications('resident', residentId)
+    () => store.getNotifications('resident', residentId)
   );
+  const [payouts, setPayouts] = useState<PayoutRecord[]>(
+    () => store.getPayouts(residentId)
+  );
+  const [walletTransactions, setWalletTransactions] = useState<WalletTransactionRecord[]>(
+    () => store.getWalletTransactions(residentId)
+  );
+  const [syncState, setSyncState] = useState<SyncStateInfo>(() => store.getSyncState());
+
+  // Derived balances straight from centralized server profile (NO local overrides!)
+  const walletBalance = profile?.walletBalance ?? 0;
+  const reservedBalance = profile?.reservedBalance ?? 0;
+  const lifetimeEarnings = profile?.lifetimeEarnings ?? 0;
 
   // Gamification & Rewards state
   const [leaderboardPeriod, setLeaderboardPeriod] = useState<LeaderboardPeriod>('weekly');
   const [leaderboardEntries, setLeaderboardEntries] = useState<LeaderboardEntry[]>(
-    store.getLeaderboard('weekly', residentId)
+    () => store.getLeaderboard('weekly', residentId)
   );
   const [certificates, setCertificates] = useState<CertificateRecord[]>(
-    store.getResidentCertificates(residentId)
+    () => store.getResidentCertificates(residentId)
   );
   const [rewards, setRewards] = useState<RedeemableReward[]>(
-    store.getRedeemableRewards()
+    () => store.getRedeemableRewards()
   );
   const [redemptions, setRedemptions] = useState<RewardRedemption[]>(
-    store.getRedemptions(residentId)
+    () => store.getRedemptions(residentId)
   );
   const [pointsConfig, setPointsConfig] = useState<PointsRuleConfig[]>(
-    store.getPointsConfig()
+    () => store.getPointsConfig()
   );
   const [certificatesModalOpen, setCertificatesModalOpen] = useState(false);
   const [rewardsModalOpen, setRewardsModalOpen] = useState(false);
 
-  // Wallet & Deposit state
-  const [walletBalance, setWalletBalance] = useState<number>(profile?.walletBalance ?? 955.8);
-  const [lifetimeEarnings, setLifetimeEarnings] = useState<number>(profile?.lifetimeEarnings ?? 955.8);
   const [bagFilter, setBagFilter] = useState<'all' | BagColor>('all');
 
   // UPI Modal state
@@ -157,6 +194,7 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
   const [complaintDescription, setComplaintDescription] = useState('');
   const [complaintPriority, setComplaintPriority] = useState<ComplaintPriority>('medium');
   const [complaintPhoto, setComplaintPhoto] = useState<string | null>(null);
+  const [submittingComplaint, setSubmittingComplaint] = useState(false);
 
   // Complaint Filter
   const [complaintStatusFilter, setComplaintStatusFilter] = useState<'all' | ComplaintStatus>('all');
@@ -167,26 +205,35 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
   const [editPhone, setEditPhone] = useState(profile.phone);
   const [editAddress, setEditAddress] = useState(profile.address);
   const [editApartment, setEditApartment] = useState(profile.apartment);
+  const [savingProfile, setSavingProfile] = useState(false);
 
   // Toast feedback
   const [feedbackToast, setFeedbackToast] = useState<string | null>(null);
   const showToast = (msg: string) => {
     setFeedbackToast(msg);
-    setTimeout(() => setFeedbackToast(null), 3500);
+    setTimeout(() => setFeedbackToast(null), 4000);
   };
 
   useEffect(() => {
-    const unsubscribe = store.subscribe(() => {
-      const p = store.getResidentById(residentId) || store.getResidents()[0];
-      setProfile(p);
+    const syncLocalFromStore = () => {
+      const p = store.getResidentById(residentId);
+      if (p) setProfile(p);
       setComplaints(store.getComplaintsForResident(residentId));
       setNotifications(store.getNotifications('resident', residentId));
+      setPayouts(store.getPayouts(residentId));
+      setWalletTransactions(store.getWalletTransactions(residentId));
       setLeaderboardEntries(store.getLeaderboard(leaderboardPeriod, residentId));
       setCertificates(store.getResidentCertificates(residentId));
       setRewards(store.getRedeemableRewards());
       setRedemptions(store.getRedemptions(residentId));
       setPointsConfig(store.getPointsConfig());
-    });
+      setSyncState(store.getSyncState());
+    };
+
+    syncLocalFromStore();
+    store.syncWithBackend();
+
+    const unsubscribe = store.subscribe(syncLocalFromStore);
     return unsubscribe;
   }, [residentId, leaderboardPeriod]);
 
@@ -195,8 +242,8 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
     setLeaderboardEntries(store.getLeaderboard(newPeriod, residentId));
   };
 
-  const handleRedeemReward = (rewardId: string) => {
-    const res = store.redeemReward(residentId, rewardId);
+  const handleRedeemReward = async (rewardId: string) => {
+    const res = await store.redeemReward(residentId, rewardId);
     if (res.success) {
       showToast(`🎉 Reward Claimed! Voucher Code: ${res.redemption?.redemptionCode}`);
       setRedemptions(store.getRedemptions(residentId));
@@ -206,32 +253,29 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
     }
   };
 
-  const userRank = leaderboardEntries.find((e) => e.residentId === residentId)?.rank || 2;
+  const userRank = leaderboardEntries.find((e) => e.residentId === residentId)?.rank || 1;
 
-  const handleSecureUpiSuccess = async (amount: number, destUpiId: string, utr: string) => {
-    setUpiId(destUpiId);
-
-    // Process through persistent backend and store
+  const handleSubmitWithdrawal = async (params: {
+    amount: number;
+    upiId: string;
+    idempotencyKey: string;
+  }): Promise<WithdrawalSubmitResult> => {
+    setUpiId(params.upiId);
     const res = await store.withdrawMoney({
       residentId,
-      amount,
-      upiId: destUpiId,
-      utr,
+      amount: params.amount,
+      upiId: params.upiId,
+      idempotencyKey: params.idempotencyKey,
     });
 
-    if (res.newBalance !== undefined) {
-      setWalletBalance(res.newBalance);
-    } else {
-      const newBal = Number((walletBalance - amount).toFixed(2));
-      setWalletBalance(newBal);
-      store.updateResidentProfile(residentId, { walletBalance: newBal });
+    if (res.success && res.payout) {
+      showToast(
+        language === 'hi'
+          ? `₹${params.amount.toFixed(2)} निकासी अनुरोध दर्ज (${res.payout.status})`
+          : `Withdrawal ${res.payout.id} submitted (₹${params.amount.toFixed(2)} · Status: ${res.payout.status})`
+      );
     }
-
-    showToast(
-      language === 'hi'
-        ? `₹${amount.toFixed(2)} सुरक्षित रूप से ${destUpiId} में स्थानांतरित कर दिया गया (UTR: ${utr})`
-        : `₹${amount.toFixed(2)} safely transferred to ${destUpiId} (UTR: ${utr})`
-    );
+    return res;
   };
 
   const openWithdrawModal = () => {
@@ -239,33 +283,41 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
   };
 
   // Submit Complaint
-  const handleSubmitComplaint = (e: React.FormEvent) => {
+  const handleSubmitComplaint = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!complaintTitle.trim() || !complaintDescription.trim()) return;
+    if (!complaintTitle.trim() || !complaintDescription.trim() || submittingComplaint) return;
 
-    const created = store.createComplaint({
-      residentId: profile.id,
-      residentName: profile.name,
-      residentPhone: profile.phone,
-      residentAddress: profile.address,
-      ward: profile.ward,
-      category: complaintCategory,
-      title: complaintTitle.trim(),
-      description: complaintDescription.trim(),
-      photoUrl: complaintPhoto || undefined,
-      priority: complaintPriority,
-    });
+    setSubmittingComplaint(true);
+    try {
+      const res = await store.createComplaint({
+        residentId: profile.id,
+        residentName: profile.name,
+        residentPhone: profile.phone,
+        residentAddress: profile.address,
+        ward: profile.ward,
+        category: complaintCategory,
+        title: complaintTitle.trim(),
+        description: complaintDescription.trim(),
+        photoUrl: complaintPhoto || undefined,
+        priority: complaintPriority,
+      });
 
-    setNewComplaintModalOpen(false);
-    setComplaintTitle('');
-    setComplaintDescription('');
-    setComplaintPhoto(null);
-
-    showToast(
-      language === 'hi'
-        ? `शिकायत दर्ज: ${created.id}`
-        : `Complaint submitted successfully: ${created.id}`
-    );
+      if (res.success && res.complaint) {
+        setNewComplaintModalOpen(false);
+        setComplaintTitle('');
+        setComplaintDescription('');
+        setComplaintPhoto(null);
+        showToast(
+          language === 'hi'
+            ? `शिकायत दर्ज: ${res.complaint.id}`
+            : `Complaint submitted successfully: ${res.complaint.id}`
+        );
+      } else {
+        showToast(`⚠️ ${res.error || 'Failed to submit complaint'}`);
+      }
+    } finally {
+      setSubmittingComplaint(false);
+    }
   };
 
   const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -280,22 +332,32 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
   };
 
   // Save profile edits
-  const handleSaveProfile = (e: React.FormEvent) => {
+  const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
-    store.updateResidentProfile(profile.id, {
-      name: editName,
-      phone: editPhone,
-      address: editAddress,
-      apartment: editApartment,
-    });
-    setEditProfileModalOpen(false);
-    showToast(language === 'hi' ? 'प्रोफ़ाइल अपडेट की गई' : 'Profile information updated');
+    if (savingProfile) return;
+    setSavingProfile(true);
+    try {
+      const res = await store.updateResidentProfile(profile.id, {
+        name: editName,
+        phone: editPhone,
+        address: editAddress,
+        apartment: editApartment,
+      });
+      if (res.success) {
+        setEditProfileModalOpen(false);
+        showToast(language === 'hi' ? 'प्रोफ़ाइल अपडेट की गई' : 'Profile synced across all devices');
+      } else {
+        showToast(`⚠️ ${res.error || 'Failed to update profile'}`);
+      }
+    } finally {
+      setSavingProfile(false);
+    }
   };
 
   const unreadNotificationsCount = notifications.filter((n) => !n.read).length;
 
-  const handleMarkAllNotifications = () => {
-    store.markAllNotificationsRead('resident', residentId);
+  const handleMarkAllNotifications = async () => {
+    await store.markAllNotificationsRead();
     showToast('All notifications marked as read');
   };
 
@@ -342,6 +404,29 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {/* Multi-Device Live Sync Badge */}
+          <button
+            type="button"
+            onClick={() => store.syncWithBackend(true)}
+            title="Click to force sync with central server"
+            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition ${
+              syncState.mode === 'realtime'
+                ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300'
+                : syncState.mode === 'polling'
+                ? 'border-blue-200 bg-blue-50 text-blue-800 dark:border-blue-800 dark:bg-blue-950/40 dark:text-blue-300'
+                : 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300'
+            }`}
+          >
+            <Wifi className="h-3.5 w-3.5" />
+            <span>
+              {syncState.mode === 'realtime'
+                ? `Live Sync · Rev #${syncState.revision}`
+                : syncState.mode === 'polling'
+                ? `Auto Sync · Rev #${syncState.revision}`
+                : 'Reconnecting…'}
+            </span>
+          </button>
+
           {/* Submit Request Button */}
           <button
             type="button"
@@ -460,6 +545,14 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
                   <p className="font-mono-num mt-1 text-4xl font-bold tracking-tight">
                     ₹{walletBalance.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                   </p>
+                  {reservedBalance > 0 && (
+                    <p className="mt-1.5 inline-flex items-center gap-1.5 rounded-lg bg-white/15 px-2.5 py-1 text-xs font-semibold text-amber-100">
+                      <Clock className="h-3.5 w-3.5" />
+                      <span>
+                        ₹{reservedBalance.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} reserved in pending withdrawals
+                      </span>
+                    </p>
+                  )}
                 </div>
               </div>
 
@@ -851,6 +944,128 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
               </table>
             </div>
           </section>
+
+          {/* Withdrawals & Wallet Audit Ledger (Live Multi-Device Synced) */}
+          <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+            <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                  <History className="h-5 w-5 text-[#2E7D32] dark:text-emerald-400" />
+                  <span>Withdrawal Requests &amp; Audit Ledger ({payouts.length})</span>
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Real-time synchronized UPI withdrawal statuses and immutable balance transitions
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => store.syncWithBackend(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                <span>Refresh Ledger</span>
+              </button>
+            </div>
+
+            {payouts.length === 0 ? (
+              <p className="py-6 text-center text-xs text-slate-500 dark:text-slate-400">
+                No UPI withdrawals submitted yet. Use "Withdraw to UPI" above when ready.
+              </p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[680px] text-left text-sm">
+                  <thead>
+                    <tr className="border-b border-slate-200 text-xs font-semibold text-slate-500 dark:border-slate-800 dark:text-slate-400">
+                      <th className="py-3 pr-4">Payout ID &amp; Time</th>
+                      <th className="px-4 py-3">Destination UPI</th>
+                      <th className="px-4 py-3">UTR / Ref</th>
+                      <th className="px-4 py-3">Status</th>
+                      <th className="py-3 pl-4 text-right">Amount</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                    {payouts.map((p) => {
+                      const stBadge: Record<WithdrawalStatus, string> = {
+                        pending: 'bg-amber-50 text-amber-800 border border-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800',
+                        approved: 'bg-indigo-50 text-indigo-800 border border-indigo-200 dark:bg-indigo-950/60 dark:text-indigo-300 dark:border-indigo-800',
+                        processing: 'bg-blue-50 text-blue-800 border border-blue-200 dark:bg-blue-950/60 dark:text-blue-300 dark:border-blue-800',
+                        completed: 'bg-emerald-50 text-[#2E7D32] border border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800',
+                        rejected: 'bg-rose-50 text-rose-800 border border-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800',
+                        failed: 'bg-rose-50 text-rose-800 border border-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800',
+                      };
+                      return (
+                        <tr key={p.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
+                          <td className="py-3 pr-4">
+                            <p className="font-mono text-xs font-bold text-slate-900 dark:text-white">{p.id}</p>
+                            <p className="text-[11px] text-slate-400">
+                              {new Date(p.createdAt || p.timestamp).toLocaleString()}
+                            </p>
+                          </td>
+                          <td className="px-4 py-3 font-mono text-xs text-slate-700 dark:text-slate-300">
+                            {p.upiId}
+                          </td>
+                          <td className="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">
+                            {p.utr}
+                          </td>
+                          <td className="px-4 py-3">
+                            <span className={`inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-bold capitalize ${stBadge[p.status]}`}>
+                              {p.status}
+                            </span>
+                            {(p.reviewNote || p.failureReason) && (
+                              <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                                {p.reviewNote || p.failureReason}
+                              </p>
+                            )}
+                          </td>
+                          <td className="font-mono-num py-3 pl-4 text-right font-bold text-slate-900 dark:text-white">
+                            ₹{p.amount.toFixed(2)}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {walletTransactions.length > 0 && (
+              <div className="mt-6 border-t border-slate-100 pt-5 dark:border-slate-800">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-3">
+                  Immutable Wallet Audit Trail ({walletTransactions.length})
+                </h3>
+                <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+                  {walletTransactions.map((tx) => (
+                    <div
+                      key={tx.id}
+                      className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50/60 px-3.5 py-2.5 text-xs dark:border-slate-800 dark:bg-slate-800/40"
+                    >
+                      <div>
+                        <p className="font-bold text-slate-800 dark:text-slate-200">
+                          {tx.type.replace('_', ' ').toUpperCase()}{' '}
+                          <span className="font-mono text-[10px] text-slate-400">({tx.id})</span>
+                        </p>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                          {tx.reason || tx.referenceId}
+                        </p>
+                      </div>
+                      <div className="text-right font-mono">
+                        <span
+                          className={`font-extrabold ${
+                            tx.amount < 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'
+                          }`}
+                        >
+                          {tx.amount >= 0 ? `+₹${tx.amount.toFixed(2)}` : `-₹${Math.abs(tx.amount).toFixed(2)}`}
+                        </span>
+                        <p className="text-[10px] text-slate-400">
+                          ₹{tx.previousBalance.toFixed(2)} → ₹{tx.resultingBalance.toFixed(2)}
+                        </p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </section>
         </div>
       )}
 
@@ -1177,10 +1392,14 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
               </div>
               <button
                 type="button"
-                onClick={() => {
+                onClick={async () => {
                   const updatedVal = !profile.privacyHideFlat;
-                  store.updateResidentProfile(residentId, { privacyHideFlat: updatedVal });
-                  showToast(updatedVal ? 'Flat number hidden on leaderboard' : 'Flat number visible on leaderboard');
+                  const res = await store.updateResidentProfile(residentId, { privacyHideFlat: updatedVal });
+                  if (res.success) {
+                    showToast(updatedVal ? 'Flat number hidden on leaderboard' : 'Flat number visible on leaderboard');
+                  } else {
+                    showToast(`⚠️ ${res.error || 'Failed to update setting'}`);
+                  }
                 }}
                 className={`px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 shrink-0 ${profile.privacyHideFlat
                   ? 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 border border-amber-300 dark:border-amber-700'
@@ -1308,9 +1527,10 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className="rounded-xl bg-[#2E7D32] px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-emerald-800"
+                  disabled={submittingComplaint}
+                  className="rounded-xl bg-[#2E7D32] px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-emerald-800 disabled:opacity-50"
                 >
-                  Submit Request
+                  {submittingComplaint ? 'Submitting…' : 'Submit Request'}
                 </button>
               </div>
             </form>
@@ -1385,9 +1605,10 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className="rounded-xl bg-[#2E7D32] px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-emerald-800"
+                  disabled={savingProfile}
+                  className="rounded-xl bg-[#2E7D32] px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-emerald-800 disabled:opacity-50"
                 >
-                  Save Changes
+                  {savingProfile ? 'Saving…' : 'Save Changes'}
                 </button>
               </div>
             </form>
@@ -1403,7 +1624,7 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
         residentName={profile.name}
         initialUpiId={upiId}
         language={language}
-        onSuccess={handleSecureUpiSuccess}
+        onSubmitWithdrawal={handleSubmitWithdrawal}
       />
 
       {/* Official Certificates Modal */}

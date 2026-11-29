@@ -58,7 +58,7 @@ export const UnifiedLoginPage: React.FC<UnifiedLoginPageProps> = ({
     return () => clearInterval(timer);
   }, [error]);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
 
@@ -88,10 +88,8 @@ export const UnifiedLoginPage: React.FC<UnifiedLoginPageProps> = ({
 
     setLoading(true);
 
-    // Auto-detect role and authenticate
-    setTimeout(() => {
-      const res = authService.login(username, password);
-      setLoading(false);
+    try {
+      const res = await authService.login(username, password);
       setRateLimit(authService.getRateLimitStatus());
 
       if (res.success && res.user) {
@@ -99,7 +97,9 @@ export const UnifiedLoginPage: React.FC<UnifiedLoginPageProps> = ({
       } else {
         setError(res.error || 'Authentication failed. Please check your credentials.');
       }
-    }, 250);
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (

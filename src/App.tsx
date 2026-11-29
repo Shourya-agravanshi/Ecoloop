@@ -125,8 +125,10 @@ export default function App() {
   };
 
   useEffect(() => {
-    // Initial route parse
-    handleRouteChange();
+    // Validate & restore existing multi-device session across page refreshes
+    authService.restoreSession().then(() => {
+      handleRouteChange();
+    });
 
     const onHashChange = () => {
       handleRouteChange();
@@ -149,8 +151,8 @@ export default function App() {
     window.location.hash = `#/${role}`;
   };
 
-  const handleLogout = () => {
-    authService.logout();
+  const handleLogout = async () => {
+    await authService.logout();
     setCurrentUser(null);
     setActiveSubTab('overview');
     // Prevent back navigation to protected pages by replacing state

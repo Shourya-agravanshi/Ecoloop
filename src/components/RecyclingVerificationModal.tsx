@@ -32,7 +32,7 @@ interface RecyclingVerificationModalProps {
     activity: RecyclingActivityType;
     weightKg?: number;
     notes?: string;
-  }) => { success: boolean; pointsAwarded: number; error?: string };
+  }) => Promise<{ success: boolean; pointsAwarded: number; error?: string }> | { success: boolean; pointsAwarded: number; error?: string };
 }
 
 export const RecyclingVerificationModal: React.FC<RecyclingVerificationModalProps> = ({
@@ -63,7 +63,7 @@ export const RecyclingVerificationModal: React.FC<RecyclingVerificationModalProp
     ? Math.round(numericWeight * (currentRule?.pointsPerUnit || 10))
     : currentRule?.pointsPerUnit || 10;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
 
@@ -77,7 +77,7 @@ export const RecyclingVerificationModal: React.FC<RecyclingVerificationModalProp
       return;
     }
 
-    const res = onVerify({
+    const res = await onVerify({
       residentId: selectedResidentId,
       workerId,
       workerName,

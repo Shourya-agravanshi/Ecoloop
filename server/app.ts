@@ -1,303 +1,749 @@
-import express, { Request, Response } from 'express';
-import { backendDb } from './db';
+import crypto from 'node:crypto';
+import express, { NextFunction, Request, Response } from 'express';
+import type { AuthUser, UserRole, WithdrawalStatus } from '../src/types';
+import { backendDb as defaultDb, BackendDatabase } from './db';
+import { eventHub } from './events';
 
-const app = express();
+interface AuthenticatedRequest extends Request {
+  user?: AuthUser;
+  sessionToken?: string;
+}
 
-// Body parsers
-app.use(express.json({ limit: '10mb' }));
-app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+const GATEWAY_WEBHOOK_SECRET = process.env.PAYOUT_GATEWAY_SECRET || 'ecoloop-dev-npci-gateway-secret';
 
-// CORS & Security headers for API
-app.use((req, res, next) => {
-  res.header('Access-Control-Allow-Origin', '*');
-  res.header('Access-Control-Allow-Methods', 'GET, POST, PATCH, PUT, DELETE, OPTIONS');
-  res.header('Access-Control-Allow-Headers', 'Origin, X-Requested-With, Content-Type, Accept, Authorization');
-  if (req.method === 'OPTIONS') {
-    return res.sendStatus(200);
-  }
-  next();
-});
+export function createApp(db: BackendDatabase = defaultDb) {
+  const app = express();
 
-// ================= HEALTH =================
-app.get('/api/health', (req: Request, res: Response) => {
-  res.json({
-    status: 'ok',
-    service: 'EcoLoop Municipal API',
-    timestamp: new Date().toISOString(),
-    uptime: process.uptime(),
+  app.use(express.json({ limit: '10mb' }));
+  app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+
+  // Prevent stale API caching across proxies, CDNs, desktop & mobile browsers
+  app.use('/api', (req, res, next) => {
+    res.header('Access-Control-Allow-Origin', req.headers.origin || '*');
+    res.header('Access-Control-Allow-Methods', 'GET, POST, PATCH, PUT, DELETE, OPTIONS');
+    res.header(
+      'Access-Control-Allow-Headers',
+      'Origin, X-Requested-With, Content-Type, Accept, Authorization, Idempotency-Key, X-Gateway-Signature'
+    );
+    res.header('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.header('Pragma', 'no-cache');
+    res.header('Expires', '0');
+
+    if (req.method === 'OPTIONS') {
+      return res.sendStatus(200);
+    }
+    next();
   });
-});
 
-// ================= BOOTSTRAP / FULL STATE =================
-app.get('/api/bootstrap', (req: Request, res: Response) => {
-  try {
-    const data = backendDb.getAll();
+  function extractToken(req: Request): string {
+    const authHeader = req.headers.authorization;
+    if (authHeader && authHeader.startsWith('Bearer ')) {
+      return authHeader.slice(7).trim();
+    }
+    if (typeof req.query.token === 'string' && req.query.token.trim()) {
+      return req.query.token.trim();
+    }
+    return '';
+  }
+
+  function requireAuth(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+    const token = extractToken(req);
+    const validated = db.validateSession(token);
+    if (!validated) {
+      return res.status(401).json({
+        success: false,
+        code: 'UNAUTHORIZED',
+        error: 'Authentication required. Your session is missing or expired.',
+      });
+    }
+    req.user = validated.user;
+    req.sessionToken = validated.token;
+    next();
+  }
+
+  function requireRole(...roles: UserRole[]) {
+    return (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+      if (!req.user) {
+        return res.status(401).json({ success: false, code: 'UNAUTHORIZED', error: 'Unauthorized' });
+      }
+      if (!roles.includes(req.user.role)) {
+        return res.status(403).json({
+          success: false,
+          code: 'FORBIDDEN',
+          error: `Permission Denied: Role '${req.user.role}' is not authorized for this operation.`,
+        });
+      }
+      next();
+    };
+  }
+
+  // ================= HEALTH =================
+  app.get('/api/health', (_req: Request, res: Response) => {
+    res.json({
+      status: 'ok',
+      service: 'EcoLoop Municipal API',
+      storageMode: db.storageMode,
+      revision: db.getRevision(),
+      timestamp: new Date().toISOString(),
+      uptime: process.uptime(),
+    });
+  });
+
+  // ================= AUTHENTICATION & SESSIONS =================
+  app.get('/api/auth/rate-limit', (req: Request, res: Response) => {
+    const ip = req.ip || req.socket.remoteAddress || 'client';
+    const rate = db.getRateLimitStatus(`ip:${ip}`);
+    res.json({ success: true, ...rate });
+  });
+
+  app.post('/api/auth/login', (req: Request, res: Response) => {
+    const { username, password, expectedRole, deviceInfo } = req.body || {};
+    if (!username || !password) {
+      return res.status(400).json({
+        success: false,
+        error: 'Username and password are required.',
+      });
+    }
+
+    const ip = req.ip || req.socket.remoteAddress || 'client';
+    const rateKey = `ip:${ip}`;
+    const result = db.login({
+      username: String(username),
+      password: String(password),
+      expectedRole,
+      deviceInfo: deviceInfo || req.headers['user-agent'] || 'Web Browser',
+      rateKey,
+    });
+
+    if (!result.success) {
+      const status = result.isLocked ? 429 : 401;
+      return res.status(status).json(result);
+    }
+
     res.json({
       success: true,
-      data,
+      user: result.user,
+      token: result.token,
+      refreshToken: result.refreshToken,
+      expiresAt: result.expiresAt,
+    });
+  });
+
+  app.get('/api/auth/me', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const activeSessions = db.getUserSessions(req.user!.id);
+    res.json({
+      success: true,
+      user: req.user,
+      activeDeviceCount: activeSessions.length,
+      revision: db.getRevision(),
+    });
+  });
+
+  app.post('/api/auth/refresh', (req: Request, res: Response) => {
+    const { refreshToken } = req.body || {};
+    if (!refreshToken) {
+      return res.status(400).json({ success: false, error: 'refreshToken is required.' });
+    }
+    const result = db.refreshSession(String(refreshToken));
+    if (!result.success) {
+      return res.status(401).json(result);
+    }
+    res.json(result);
+  });
+
+  app.post('/api/auth/logout', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    db.logoutSession(req.sessionToken!);
+    res.json({ success: true, message: 'Logged out of current device session.' });
+  });
+
+  app.get('/api/auth/sessions', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const sessions = db.getUserSessions(req.user!.id);
+    res.json({ success: true, sessions });
+  });
+
+  // ================= REAL-TIME SSE STREAM & SYNC =================
+  app.get('/api/events/stream', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const clientId = eventHub.registerClient(req.user!.id, req.user!.role, res);
+    // Emit initial sync metadata
+    res.write(
+      `event: sync\ndata: ${JSON.stringify({
+        eventId: `init_${Date.now()}`,
+        eventType: 'connected',
+        revision: db.getRevision(),
+        timestamp: new Date().toISOString(),
+      })}\n\n`
+    );
+
+    req.on('close', () => {
+      eventHub.removeClient(clientId);
+    });
+  });
+
+  app.get('/api/sync/version', requireAuth, (_req: AuthenticatedRequest, res: Response) => {
+    res.json({
+      success: true,
+      revision: db.getRevision(),
       timestamp: new Date().toISOString(),
     });
-  } catch (error) {
-    res.status(500).json({ success: false, error: 'Failed to bootstrap data' });
-  }
-});
+  });
 
-// ================= RESIDENTS (USER MANAGEMENT) =================
-// GET all residents
-app.get('/api/residents', (req: Request, res: Response) => {
-  try {
-    const residents = backendDb.getResidents();
-    res.json({ success: true, residents });
-  } catch (err) {
-    res.status(500).json({ success: false, error: 'Failed to fetch residents' });
-  }
-});
+  app.get('/api/bootstrap', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const data = db.getBootstrapForUser(req.user!);
+      res.json({
+        success: true,
+        data,
+        revision: data.revision,
+        timestamp: new Date().toISOString(),
+      });
+    } catch {
+      res.status(500).json({ success: false, error: 'Failed to bootstrap state.' });
+    }
+  });
 
-// GET resident by ID
-app.get('/api/residents/:id', (req: Request, res: Response) => {
-  const resident = backendDb.getResidentById(req.params.id);
-  if (!resident) {
-    return res.status(404).json({ success: false, error: 'Resident not found' });
-  }
-  res.json({ success: true, resident });
-});
+  // ================= RESIDENTS =================
+  app.get('/api/residents', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    if (req.user!.role === 'worker') {
+      return res.status(403).json({ success: false, error: 'Forbidden for worker role.' });
+    }
+    const snap = db.getBootstrapForUser(req.user!);
+    res.json({ success: true, residents: snap.residents, revision: snap.revision });
+  });
 
-// POST add new resident (New User Add)
-app.post('/api/residents', (req: Request, res: Response) => {
-  try {
-    const {
-      name,
-      username,
-      phone,
-      email,
-      address,
-      ward,
-      apartment,
-      society,
-      privacyHideFlat,
-    } = req.body;
+  app.get('/api/residents/:id', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    if (req.user!.role !== 'admin' && req.user!.id !== req.params.id) {
+      return res.status(403).json({
+        success: false,
+        error: 'Access Denied: You can only view your own resident profile.',
+      });
+    }
+    const resident = db.getResidentById(req.params.id);
+    if (!resident) {
+      return res.status(404).json({ success: false, error: 'Resident not found.' });
+    }
+    res.json({ success: true, resident, revision: db.getRevision() });
+  });
+
+  app.post('/api/residents', requireAuth, requireRole('admin'), (req: AuthenticatedRequest, res: Response) => {
+    const { name, username, phone, email, address, ward, apartment, society, privacyHideFlat } =
+      req.body || {};
     if (!name || !phone) {
       return res.status(400).json({
         success: false,
         error: 'Resident name and phone number are required.',
       });
     }
-
-    const created = backendDb.addResident({
-      name,
-      username,
-      phone,
-      email,
-      address,
-      ward,
-      apartment,
-      society,
-      privacyHideFlat,
-    });
-
-    res.status(201).json({
-      success: true,
-      resident: created,
-      message: `Resident ${created.name} (${created.id}) created successfully.`,
-    });
-  } catch (err) {
-    res.status(500).json({ success: false, error: 'Failed to create resident.' });
-  }
-});
-
-// PATCH update resident profile
-app.patch('/api/residents/:id', (req: Request, res: Response) => {
-  try {
-    const updated = backendDb.updateResident(req.params.id, req.body);
-    if (!updated) {
-      return res.status(404).json({ success: false, error: 'Resident not found' });
-    }
-    res.json({ success: true, resident: updated });
-  } catch (err) {
-    res.status(500).json({ success: false, error: 'Failed to update resident.' });
-  }
-});
-
-// ================= COMPLAINTS (NEW COMPLAINT FILED & UPDATES) =================
-// GET complaints
-app.get('/api/complaints', (req: Request, res: Response) => {
-  try {
-    let complaints = backendDb.getComplaints();
-    const { residentId, workerId, status } = req.query;
-
-    if (residentId) {
-      complaints = complaints.filter((c) => c.residentId === residentId);
-    }
-    if (workerId) {
-      complaints = complaints.filter((c) => c.assignedWorkerId === workerId);
-    }
-    if (status) {
-      complaints = complaints.filter((c) => c.status === status);
-    }
-
-    res.json({ success: true, complaints });
-  } catch (err) {
-    res.status(500).json({ success: false, error: 'Failed to fetch complaints' });
-  }
-});
-
-// POST file new complaint
-app.post('/api/complaints', (req: Request, res: Response) => {
-  try {
-    const {
-      residentId,
-      residentName,
-      residentPhone,
-      residentAddress,
-      ward,
-      category,
-      title,
-      description,
-      photoUrl,
-      priority,
-    } = req.body;
-
-    if (!title || !description || !residentId) {
-      return res.status(400).json({
+    try {
+      const created = db.addResident({
+        name,
+        username,
+        phone,
+        email,
+        address,
+        ward,
+        apartment,
+        society,
+        privacyHideFlat,
+      });
+      res.status(201).json({
+        success: true,
+        resident: created,
+        revision: db.getRevision(),
+        message: `Resident ${created.name} (${created.id}) created successfully.`,
+      });
+    } catch (err: any) {
+      res.status(409).json({
         success: false,
-        error: 'Title, description, and resident ID are required to file a complaint.',
+        error: err?.message?.includes('UNIQUE')
+          ? 'A resident with that username or ID already exists.'
+          : 'Failed to create resident.',
+      });
+    }
+  });
+
+  app.patch('/api/residents/:id', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    if (req.user!.role !== 'admin' && req.user!.id !== req.params.id) {
+      return res.status(403).json({
+        success: false,
+        error: 'Access Denied: You cannot modify another resident profile.',
+      });
+    }
+    const updated = db.updateResidentProfile(req.params.id, req.body || {}, req.user!.role);
+    if (!updated) {
+      return res.status(404).json({ success: false, error: 'Resident not found.' });
+    }
+    res.json({ success: true, resident: updated, revision: db.getRevision() });
+  });
+
+  // ================= WORKERS =================
+  app.get('/api/workers', requireAuth, requireRole('admin', 'worker'), (req: AuthenticatedRequest, res: Response) => {
+    const workers = db.getWorkers();
+    const scoped =
+      req.user!.role === 'admin' ? workers : workers.filter((w) => w.id === req.user!.id);
+    res.json({ success: true, workers: scoped, revision: db.getRevision() });
+  });
+
+  app.post('/api/workers', requireAuth, requireRole('admin'), (req: AuthenticatedRequest, res: Response) => {
+    const { name, phone, username, email, role, zone, monthlyStipend } = req.body || {};
+    if (!name || !phone) {
+      return res.status(400).json({ success: false, error: 'Worker name and phone are required.' });
+    }
+    try {
+      const created = db.addWorker({ name, phone, username, email, role, zone, monthlyStipend });
+      res.status(201).json({ success: true, worker: created, revision: db.getRevision() });
+    } catch (err: any) {
+      res.status(409).json({
+        success: false,
+        error: err?.message?.includes('UNIQUE')
+          ? 'Worker username already exists.'
+          : 'Failed to register worker.',
+      });
+    }
+  });
+
+  // ================= WALLET, WITHDRAWALS & AUDIT LEDGER =================
+  app.post('/api/payouts/withdraw', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const body = req.body || {};
+    const targetResidentId = String(body.residentId || req.user!.id);
+
+    if (req.user!.role !== 'resident' || req.user!.id !== targetResidentId) {
+      return res.status(403).json({
+        success: false,
+        code: 'FORBIDDEN',
+        error: 'Access Denied: Only the authenticated resident owner can withdraw from their wallet.',
       });
     }
 
-    const complaint = backendDb.createComplaint({
-      residentId,
-      residentName: residentName || 'Resident',
-      residentPhone: residentPhone || '+91 90000 00000',
-      residentAddress: residentAddress || 'Indiranagar',
-      ward: ward || 'Ward 14',
-      category: category || 'Kiosk Machine Offline / Full',
-      title,
-      description,
-      photoUrl,
-      priority: priority || 'medium',
-    });
+    const amount = Number(body.amount);
+    const upiId = String(body.upiId || '');
+    const idempotencyKey =
+      (req.headers['idempotency-key'] as string | undefined) ||
+      (typeof body.idempotencyKey === 'string' ? body.idempotencyKey : undefined);
 
-    res.status(201).json({
-      success: true,
-      complaint,
-      message: `Complaint ${complaint.id} logged into dispatch system.`,
-    });
-  } catch (err) {
-    res.status(500).json({ success: false, error: 'Failed to file complaint' });
-  }
-});
-
-// PATCH update complaint (Assign worker, update status, resolve, add notes)
-app.patch('/api/complaints/:id', (req: Request, res: Response) => {
-  try {
-    const updated = backendDb.updateComplaint(req.params.id, req.body);
-    if (!updated) {
-      return res.status(404).json({ success: false, error: 'Complaint not found.' });
+    if (!upiId) {
+      return res.status(400).json({ success: false, error: 'UPI ID is required.' });
     }
+
+    const result = db.requestWithdrawal({
+      residentId: targetResidentId,
+      amount,
+      upiId,
+      idempotencyKey,
+      actorId: req.user!.id,
+      actorRole: req.user!.role,
+    });
+
+    if (!result.success) {
+      const status =
+        result.code === 'INSUFFICIENT_BALANCE' || result.code === 'CONCURRENCY_CONFLICT' ? 409 : 400;
+      return res.status(status).json(result);
+    }
+
+    res.status(result.deduplicated ? 200 : 201).json({
+      success: true,
+      deduplicated: Boolean(result.deduplicated),
+      newBalance: result.newBalance,
+      reservedBalance: result.reservedBalance,
+      payout: result.payout,
+      transaction: result.transaction,
+      revision: db.getRevision(),
+      message: result.deduplicated
+        ? `Duplicate request safely ignored. Existing withdrawal ${result.payout?.id} returned.`
+        : `Withdrawal request ${result.payout?.id} submitted & ₹${amount.toFixed(2)} reserved safely.`,
+    });
+  });
+
+  app.get('/api/payouts', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    if (req.user!.role === 'worker') {
+      return res.status(403).json({ success: false, error: 'Forbidden for worker role.' });
+    }
+
+    const requestedResidentId =
+      typeof req.query.residentId === 'string' ? req.query.residentId : undefined;
+
+    if (req.user!.role === 'resident') {
+      if (requestedResidentId && requestedResidentId !== req.user!.id) {
+        return res.status(403).json({
+          success: false,
+          error: 'Access Denied: Cannot view another resident’s withdrawals.',
+        });
+      }
+      const payouts = db.getPayouts(req.user!.id);
+      return res.json({ success: true, payouts, revision: db.getRevision() });
+    }
+
+    const payouts = db.getPayouts(requestedResidentId);
+    res.json({ success: true, payouts, revision: db.getRevision() });
+  });
+
+  app.get('/api/payouts/:id', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const payout = db.getPayoutById(req.params.id);
+    if (!payout) {
+      return res.status(404).json({ success: false, error: 'Withdrawal record not found.' });
+    }
+    if (req.user!.role !== 'admin' && payout.residentId !== req.user!.id) {
+      return res.status(403).json({ success: false, error: 'Access Denied.' });
+    }
+    res.json({ success: true, payout, revision: db.getRevision() });
+  });
+
+  app.get('/api/transactions', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    if (req.user!.role === 'worker') {
+      return res.status(403).json({ success: false, error: 'Forbidden for worker role.' });
+    }
+    const requestedResidentId =
+      typeof req.query.residentId === 'string' ? req.query.residentId : undefined;
+
+    if (req.user!.role === 'resident') {
+      if (requestedResidentId && requestedResidentId !== req.user!.id) {
+        return res.status(403).json({
+          success: false,
+          error: 'Access Denied: Cannot access another user’s financial audit ledger.',
+        });
+      }
+      return res.json({
+        success: true,
+        transactions: db.getWalletTransactions(req.user!.id),
+        revision: db.getRevision(),
+      });
+    }
+
     res.json({
       success: true,
-      complaint: updated,
-      message: `Complaint ${updated.id} status updated to ${updated.status}.`,
+      transactions: db.getWalletTransactions(requestedResidentId),
+      revision: db.getRevision(),
     });
-  } catch (err) {
-    res.status(500).json({ success: false, error: 'Failed to update complaint' });
+  });
+
+  function handleAdminWithdrawalTransition(targetStatus: WithdrawalStatus, requireReason = false) {
+    return (req: AuthenticatedRequest, res: Response) => {
+      const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : undefined;
+      if (requireReason && !reason) {
+        return res.status(400).json({
+          success: false,
+          error: `A mandatory reason is required to mark withdrawal as '${targetStatus}'.`,
+        });
+      }
+
+      const result = db.transitionWithdrawalStatus({
+        payoutId: req.params.id,
+        targetStatus,
+        actorId: req.user!.id,
+        actorRole: 'admin',
+        actorName: req.user!.name,
+        reason,
+        gatewayUtr: req.body?.utr,
+      });
+
+      if (!result.success) {
+        const status = result.code === 'NOT_FOUND' ? 404 : 409;
+        return res.status(status).json(result);
+      }
+
+      res.json({
+        success: true,
+        payout: result.payout,
+        newBalance: result.newBalance,
+        reservedBalance: result.reservedBalance,
+        revision: db.getRevision(),
+      });
+    };
   }
-});
 
-// ================= PAYOUTS / MONEY WITHDRAW =================
-// POST money withdraw
-app.post('/api/payouts/withdraw', (req: Request, res: Response) => {
-  try {
-    const { residentId, amount, upiId, utr, authCode } = req.body;
+  app.post(
+    '/api/payouts/:id/approve',
+    requireAuth,
+    requireRole('admin'),
+    handleAdminWithdrawalTransition('approved')
+  );
+  app.post(
+    '/api/payouts/:id/process',
+    requireAuth,
+    requireRole('admin'),
+    handleAdminWithdrawalTransition('processing')
+  );
+  app.post(
+    '/api/payouts/:id/complete',
+    requireAuth,
+    requireRole('admin'),
+    handleAdminWithdrawalTransition('completed')
+  );
+  app.post(
+    '/api/payouts/:id/reject',
+    requireAuth,
+    requireRole('admin'),
+    handleAdminWithdrawalTransition('rejected', true)
+  );
+  app.post(
+    '/api/payouts/:id/fail',
+    requireAuth,
+    requireRole('admin'),
+    handleAdminWithdrawalTransition('failed', true)
+  );
 
-    if (!residentId || !amount || !upiId) {
-      return res.status(400).json({
+  // Payment Gateway Callback / Webhook verification
+  app.post('/api/payouts/:id/webhook', (req: Request, res: Response) => {
+    const signature = req.headers['x-gateway-signature'] as string | undefined;
+    const expectedSig = crypto
+      .createHmac('sha256', GATEWAY_WEBHOOK_SECRET)
+      .update(`${req.params.id}:${req.body?.status || ''}:${req.body?.utr || ''}`)
+      .digest('hex');
+
+    if (!signature || signature !== expectedSig) {
+      return res.status(401).json({
         success: false,
-        error: 'residentId, amount, and upiId are required for UPI withdrawal.',
+        error: 'Invalid or missing gateway webhook signature.',
       });
     }
 
-    const numAmount = Number(amount);
-    if (!Number.isFinite(numAmount) || numAmount <= 0) {
-      return res.status(400).json({
-        success: false,
-        error: 'Withdrawal amount must be a positive number.',
-      });
+    const status = req.body?.status as WithdrawalStatus;
+    if (status !== 'completed' && status !== 'failed' && status !== 'processing') {
+      return res.status(400).json({ success: false, error: 'Unsupported gateway callback status.' });
     }
 
-    const result = backendDb.processWithdrawal({
-      residentId,
-      amount: numAmount,
-      upiId,
-      utr,
-      authCode,
+    const result = db.transitionWithdrawalStatus({
+      payoutId: req.params.id,
+      targetStatus: status,
+      actorId: 'NPCI-GATEWAY',
+      actorRole: 'gateway',
+      actorName: 'NPCI IMPS Switch',
+      reason: req.body?.reason || `Verified gateway callback: ${status}`,
+      gatewayUtr: req.body?.utr,
+    });
+
+    if (!result.success) {
+      return res.status(result.code === 'NOT_FOUND' ? 404 : 409).json(result);
+    }
+
+    res.json({ success: true, payout: result.payout, revision: db.getRevision() });
+  });
+
+  app.post('/api/admin/wallet/adjust', requireAuth, requireRole('admin'), (req: AuthenticatedRequest, res: Response) => {
+    const { residentId, amountDelta, reason, idempotencyKey } = req.body || {};
+    const result = db.adjustResidentWalletByAdmin({
+      residentId: String(residentId || ''),
+      amountDelta: Number(amountDelta),
+      adminId: req.user!.id,
+      adminName: req.user!.name,
+      reason: String(reason || ''),
+      idempotencyKey:
+        (req.headers['idempotency-key'] as string | undefined) || idempotencyKey,
     });
 
     if (!result.success) {
       return res.status(400).json(result);
     }
+    res.json({ ...result, revision: db.getRevision() });
+  });
 
-    res.json({
-      success: true,
-      newBalance: result.newBalance,
-      payout: result.payout,
-      message: `₹${numAmount.toFixed(2)} transferred to ${upiId}. UTR: ${result.payout?.utr}`,
+  // ================= COMPLAINTS =================
+  app.get('/api/complaints', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const snap = db.getBootstrapForUser(req.user!);
+    let complaints = snap.complaints;
+    const { status } = req.query;
+    if (typeof status === 'string' && status) {
+      complaints = complaints.filter((c) => c.status === status);
+    }
+    res.json({ success: true, complaints, revision: snap.revision });
+  });
+
+  app.post('/api/complaints', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const body = req.body || {};
+    const residentId =
+      req.user!.role === 'resident' ? req.user!.id : String(body.residentId || '');
+    if (!body.title || !body.description || !residentId) {
+      return res.status(400).json({
+        success: false,
+        error: 'Title, description, and residentId are required.',
+      });
+    }
+
+    const resProfile = db.getResidentById(residentId);
+    const complaint = db.createComplaint({
+      residentId,
+      residentName: resProfile?.name || body.residentName || req.user!.name,
+      residentPhone: resProfile?.phone || body.residentPhone || '+91 90000 00000',
+      residentAddress: resProfile?.address || body.residentAddress || 'Indiranagar',
+      ward: resProfile?.ward || body.ward || 'Ward 14',
+      category: body.category || 'Kiosk Machine Offline / Full',
+      title: String(body.title),
+      description: String(body.description),
+      photoUrl: body.photoUrl,
+      priority: body.priority || 'medium',
+      idempotencyKey:
+        (req.headers['idempotency-key'] as string | undefined) || body.idempotencyKey,
     });
-  } catch (err) {
-    res.status(500).json({ success: false, error: 'Failed to process UPI withdrawal' });
-  }
-});
 
-// GET payouts list
-app.get('/api/payouts', (req: Request, res: Response) => {
-  try {
-    const residentId = req.query.residentId as string | undefined;
-    const payouts = backendDb.getPayouts(residentId);
-    res.json({ success: true, payouts });
-  } catch (err) {
-    res.status(500).json({ success: false, error: 'Failed to fetch payouts' });
-  }
-});
+    res.status(201).json({
+      success: true,
+      complaint,
+      revision: db.getRevision(),
+    });
+  });
 
-// ================= WORKER PICKUPS =================
-app.get('/api/pickups', (req: Request, res: Response) => {
-  try {
-    const pickups = backendDb.getPickups();
-    res.json({ success: true, pickups });
-  } catch (err) {
-    res.status(500).json({ success: false, error: 'Failed to fetch pickups' });
-  }
-});
+  app.patch('/api/complaints/:id', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const existing = db.getComplaintById(req.params.id);
+    if (!existing) {
+      return res.status(404).json({ success: false, error: 'Complaint not found.' });
+    }
 
-app.patch('/api/pickups/:id', (req: Request, res: Response) => {
-  try {
-    const updated = backendDb.updatePickup(req.params.id, req.body);
+    if (req.user!.role === 'resident' && existing.residentId !== req.user!.id) {
+      return res.status(403).json({ success: false, error: 'Access Denied.' });
+    }
+    if (req.user!.role === 'worker' && existing.assignedWorkerId !== req.user!.id) {
+      return res.status(403).json({
+        success: false,
+        error: 'Access Denied: Task is not assigned to you.',
+      });
+    }
+
+    const body = req.body || {};
+    // Residents cannot self-resolve or assign workers
+    const sanitizedUpdates =
+      req.user!.role === 'resident'
+        ? { updateNote: body.updateNote, updatedBy: req.user!.name, authorRole: 'resident' as UserRole, commentOnly: true }
+        : {
+            ...body,
+            updatedBy: body.updatedBy || req.user!.name,
+            authorRole: req.user!.role,
+          };
+
+    const updated = db.updateComplaint(req.params.id, sanitizedUpdates);
+    res.json({ success: true, complaint: updated, revision: db.getRevision() });
+  });
+
+  // ================= KIOSKS & PICKUPS & FLAGGED BAGS =================
+  app.get('/api/kiosks', requireAuth, (_req: AuthenticatedRequest, res: Response) => {
+    res.json({ success: true, kiosks: db.getKiosks(), revision: db.getRevision() });
+  });
+
+  app.patch('/api/kiosks/:id', requireAuth, requireRole('admin', 'worker'), (req: AuthenticatedRequest, res: Response) => {
+    const updated = db.updateKioskStatus(req.params.id, {
+      online: req.body?.online,
+      bagStockChange: req.body?.bagStockChange,
+      binFillPct: req.body?.binFillPct,
+      workerName: req.user!.name,
+    });
+    if (!updated) {
+      return res.status(404).json({ success: false, error: 'Kiosk not found.' });
+    }
+    res.json({ success: true, kiosk: updated, revision: db.getRevision() });
+  });
+
+  app.post('/api/kiosks/:id/refill-dispatch', requireAuth, requireRole('admin'), (req: AuthenticatedRequest, res: Response) => {
+    const { workerId, adminNotes } = req.body || {};
+    const result = db.dispatchWorkerToRefillKiosk({
+      kioskId: req.params.id,
+      workerId: String(workerId || ''),
+      adminNotes,
+    });
+    if (!result.success) {
+      return res.status(400).json(result);
+    }
+    res.status(201).json({ ...result, revision: db.getRevision() });
+  });
+
+  app.patch('/api/pickups/:id', requireAuth, requireRole('admin', 'worker'), (req: AuthenticatedRequest, res: Response) => {
+    const updated = db.updatePickup(req.params.id, req.body?.status);
     if (!updated) {
       return res.status(404).json({ success: false, error: 'Pickup task not found.' });
     }
-    res.json({ success: true, pickup: updated });
-  } catch (err) {
-    res.status(500).json({ success: false, error: 'Failed to update pickup task.' });
-  }
-});
+    res.json({ success: true, pickup: updated, revision: db.getRevision() });
+  });
 
-// ================= NOTIFICATIONS =================
-app.get('/api/notifications', (req: Request, res: Response) => {
-  try {
-    const { role, residentId } = req.query;
-    const notifications = backendDb.getNotifications(role as string, residentId as string);
-    res.json({ success: true, notifications });
-  } catch (err) {
-    res.status(500).json({ success: false, error: 'Failed to fetch notifications' });
-  }
-});
+  app.patch('/api/flagged-bags/:id/review', requireAuth, requireRole('admin'), (req: AuthenticatedRequest, res: Response) => {
+    const updated = db.reviewFlaggedBag(req.params.id, req.body?.decision);
+    if (!updated) {
+      return res.status(404).json({ success: false, error: 'Flagged bag not found.' });
+    }
+    res.json({ success: true, bag: updated, revision: db.getRevision() });
+  });
 
-app.patch('/api/notifications/:id/read', (req: Request, res: Response) => {
-  const ok = backendDb.markNotificationAsRead(req.params.id);
-  if (!ok) {
-    return res.status(404).json({ success: false, error: 'Notification not found' });
-  }
-  res.json({ success: true, message: 'Notification marked as read' });
-});
+  // ================= GAMIFICATION: POINTS, VERIFICATIONS, CERTIFICATES, REWARDS =================
+  app.patch('/api/points-config/:activity', requireAuth, requireRole('admin'), (req: AuthenticatedRequest, res: Response) => {
+    const pointsPerUnit = Number(req.body?.pointsPerUnit);
+    if (!Number.isFinite(pointsPerUnit) || pointsPerUnit <= 0) {
+      return res.status(400).json({ success: false, error: 'Valid positive pointsPerUnit required.' });
+    }
+    const pointsConfig = db.updateSinglePointRule(req.params.activity as any, pointsPerUnit);
+    res.json({ success: true, pointsConfig, revision: db.getRevision() });
+  });
 
+  app.post('/api/verifications', requireAuth, requireRole('admin'), (req: AuthenticatedRequest, res: Response) => {
+    const result = db.verifyContribution({
+      residentId: req.body?.residentId,
+      workerId: req.body?.workerId || req.user!.id,
+      workerName: req.body?.workerName || req.user!.name,
+      role: 'admin',
+      activity: req.body?.activity,
+      weightKg: req.body?.weightKg ? Number(req.body.weightKg) : undefined,
+      notes: req.body?.notes,
+      proofPhoto: req.body?.proofPhoto,
+      idempotencyKey:
+        (req.headers['idempotency-key'] as string | undefined) || req.body?.idempotencyKey,
+    });
+    if (!result.success) {
+      return res.status(400).json(result);
+    }
+    res.status(201).json({ ...result, revision: db.getRevision() });
+  });
+
+  app.post('/api/certificates', requireAuth, requireRole('admin'), (req: AuthenticatedRequest, res: Response) => {
+    const cert = db.issueCertificate(req.body || {});
+    if (!cert) {
+      return res.status(404).json({ success: false, error: 'Recipient resident not found.' });
+    }
+    res.status(201).json({ success: true, certificate: cert, revision: db.getRevision() });
+  });
+
+  app.post('/api/redemptions', requireAuth, requireRole('resident'), (req: AuthenticatedRequest, res: Response) => {
+    const targetResidentId = String(req.body?.residentId || req.user!.id);
+    if (targetResidentId !== req.user!.id) {
+      return res.status(403).json({ success: false, error: 'Access Denied.' });
+    }
+    const result = db.redeemReward({
+      residentId: req.user!.id,
+      rewardId: String(req.body?.rewardId || ''),
+      idempotencyKey:
+        (req.headers['idempotency-key'] as string | undefined) || req.body?.idempotencyKey,
+    });
+    if (!result.success) {
+      return res.status(400).json(result);
+    }
+    res.status(201).json({ ...result, revision: db.getRevision() });
+  });
+
+  // ================= NOTIFICATIONS =================
+  app.get('/api/notifications', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const notifications = db.getNotifications(req.user!.role, req.user!.id);
+    res.json({ success: true, notifications, revision: db.getRevision() });
+  });
+
+  app.patch('/api/notifications/:id/read', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const ok = db.markNotificationAsRead(req.params.id, req.user!);
+    if (!ok) {
+      return res.status(404).json({ success: false, error: 'Notification not found or access denied.' });
+    }
+    res.json({ success: true, revision: db.getRevision() });
+  });
+
+  app.post('/api/notifications/read-all', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    db.markAllNotificationsRead(req.user!);
+    res.json({ success: true, revision: db.getRevision() });
+  });
+
+  // ================= ADMIN DEMO RESET =================
+  app.post('/api/system/reset', requireAuth, requireRole('admin'), (_req: AuthenticatedRequest, res: Response) => {
+    db.resetToDemoDefaults();
+    res.json({
+      success: true,
+      revision: db.getRevision(),
+      message: 'Centralized database reset to clean pilot demo defaults.',
+    });
+  });
+
+  return app;
+}
+
+const app = createApp();
 export default app;

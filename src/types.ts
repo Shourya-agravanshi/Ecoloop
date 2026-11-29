@@ -188,6 +188,7 @@ export interface ResidentProfile {
   totalDeposits: number;
   cleanStreak: number;
   walletBalance: number;
+  reservedBalance?: number;
   lifetimeEarnings: number;
   status: 'active' | 'suspended';
   registeredDate: string;
@@ -199,6 +200,8 @@ export interface ResidentProfile {
   totalKgRecycled: number;
   badges: string[];
   privacyHideFlat?: boolean;
+  version?: number;
+  updatedAt?: string;
 }
 
 export interface WorkerProfile {
@@ -337,6 +340,14 @@ export interface RewardRedemption {
   timestamp: string;
 }
 
+export type WithdrawalStatus =
+  | 'pending'
+  | 'processing'
+  | 'approved'
+  | 'rejected'
+  | 'failed'
+  | 'completed';
+
 export interface PayoutRecord {
   id: string; // e.g. PAY-2026-001
   residentId: string;
@@ -345,6 +356,80 @@ export interface PayoutRecord {
   upiId: string;
   utr: string;
   authCode: string;
-  status: 'completed' | 'processing' | 'failed';
+  status: WithdrawalStatus;
+  idempotencyKey?: string;
+  reviewedBy?: string;
+  reviewerName?: string;
+  reviewNote?: string;
+  failureReason?: string;
+  timestamp: string; // ISO creation time (kept for UI compatibility)
+  createdAt?: string;
+  updatedAt?: string;
+  completedAt?: string;
+}
+
+export type WalletTransactionType =
+  | 'withdrawal_reserve'
+  | 'withdrawal_complete'
+  | 'withdrawal_refund'
+  | 'deposit_credit'
+  | 'admin_adjustment';
+
+export interface WalletTransactionRecord {
+  id: string;
+  residentId: string;
+  type: WalletTransactionType;
+  amount: number;
+  previousBalance: number;
+  resultingBalance: number;
+  status: WithdrawalStatus | 'completed' | 'reversed';
+  referenceId?: string;
+  paymentRef?: string;
+  idempotencyKey?: string;
+  actorId: string;
+  actorRole: UserRole | 'system' | 'gateway';
+  reason?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type SyncEventType =
+  | 'wallet_balance_updated'
+  | 'withdrawal_requested'
+  | 'withdrawal_processing'
+  | 'withdrawal_approved'
+  | 'withdrawal_rejected'
+  | 'withdrawal_failed'
+  | 'withdrawal_completed'
+  | 'profile_updated'
+  | 'points_updated'
+  | 'certificate_issued'
+  | 'reward_redeemed'
+  | 'complaint_created'
+  | 'complaint_assigned'
+  | 'complaint_status_updated'
+  | 'task_status_updated'
+  | 'kiosk_updated'
+  | 'flagged_bag_updated'
+  | 'worker_updated'
+  | 'notification_updated'
+  | 'system_reset';
+
+export interface SyncEventPayload {
+  eventId: string;
+  eventType: SyncEventType;
+  revision: number;
+  userId?: string;
+  targetRole?: UserRole;
+  recordId?: string;
   timestamp: string;
+  summary?: string;
+  data?: Record<string, any>;
+}
+
+export interface SyncStateInfo {
+  revision: number;
+  connected: boolean;
+  lastSyncAt: string | null;
+  mode: 'realtime' | 'polling' | 'offline';
 }

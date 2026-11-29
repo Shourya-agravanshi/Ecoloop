@@ -71,6 +71,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
       page: 'admin' as PageId,
     },
     {
+      id: 'payouts',
+      label: 'Withdrawals & Ledger',
+      icon: <Wallet className="h-4 w-4 shrink-0" />,
+      page: 'admin' as PageId,
+    },
+    {
       id: 'complaints',
       label: 'Complaints & Tasks',
       icon: <MessageSquare className="h-4 w-4 shrink-0" />,

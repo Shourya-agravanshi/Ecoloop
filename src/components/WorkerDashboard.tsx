@@ -111,18 +111,21 @@ export const WorkerDashboard: React.FC<WorkerDashboardProps> = ({
   };
 
   useEffect(() => {
-    const unsubscribe = store.subscribe(() => {
+    const syncLocal = () => {
       const p = store.getWorkerById(workerId) || store.getWorkers()[0];
       setWorkerProfile(p);
       if (p?.monthlyStipend) setMonthlyStipend(p.monthlyStipend);
       setAssignedComplaints(store.getComplaintsForWorker(workerId));
       setKiosks(store.getKiosks());
-    });
+    };
+    syncLocal();
+    store.syncWithBackend();
+    const unsubscribe = store.subscribe(syncLocal);
     return unsubscribe;
   }, [workerId]);
 
-  const handleRestockKiosk = (kioskId: string) => {
-    store.updateKioskStatus(kioskId, true, 50);
+  const handleRestockKiosk = async (kioskId: string) => {
+    await store.updateKioskStatus(kioskId, true, 50);
     setKiosks(store.getKiosks());
     showToast(
       language === 'hi'
@@ -131,19 +134,14 @@ export const WorkerDashboard: React.FC<WorkerDashboardProps> = ({
     );
   };
 
-  const handleEmptyKiosk = (kioskId: string) => {
-    const k = kiosks.find((item) => item.id === kioskId);
-    if (k) {
-      k.binFillPct = 0;
-      k.lastSync = 'Just now';
-      store.updateKioskStatus(kioskId, true, 0);
-      setKiosks(store.getKiosks());
-      showToast(
-        language === 'hi'
-          ? 'कियोस्क बिन खाली किया गया और सर्विस रिकॉर्ड की गई'
-          : 'Kiosk compartment cleared and serviced successfully'
-      );
-    }
+  const handleEmptyKiosk = async (kioskId: string) => {
+    await store.updateKioskStatus(kioskId, true, 0, 0);
+    setKiosks(store.getKiosks());
+    showToast(
+      language === 'hi'
+        ? 'कियोस्क बिन खाली किया गया और सर्विस रिकॉर्ड की गई'
+        : 'Kiosk compartment cleared and serviced successfully'
+    );
   };
 
   const handleOpenTaskUpdate = (task: Complaint) => {
@@ -153,11 +151,11 @@ export const WorkerDashboard: React.FC<WorkerDashboardProps> = ({
     setProofPhotoData(task.completionProofPhoto || null);
   };
 
-  const handleSaveTaskUpdate = (e: React.FormEvent) => {
+  const handleSaveTaskUpdate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedTask) return;
 
-    store.updateComplaintStatus(
+    const res = await store.updateComplaintStatus(
       selectedTask.id,
       newStatus,
       workerNote.trim() || undefined,
@@ -166,13 +164,16 @@ export const WorkerDashboard: React.FC<WorkerDashboardProps> = ({
       workerProfile?.name || 'Ramesh Kumar (Field Worker)'
     );
 
-    showToast(
-      language === 'hi'
-        ? `कार्य स्थिति अपडेट की गई: ${newStatus.replace('_', ' ')}`
-        : `Task ${selectedTask.id} updated to ${newStatus.replace('_', ' ')}`
-    );
-
-    setSelectedTask(null);
+    if (res.success) {
+      showToast(
+        language === 'hi'
+          ? `कार्य स्थिति अपडेट की गई: ${newStatus.replace('_', ' ')}`
+          : `Task ${selectedTask.id} updated to ${newStatus.replace('_', ' ')}`
+      );
+      setSelectedTask(null);
+    } else {
+      showToast(`⚠️ ${res.error || 'Failed to update task'}`);
+    }
   };
 
   // Image Upload Simulation / Handling

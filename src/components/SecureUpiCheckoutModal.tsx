@@ -1,10 +1,10 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertCircle,
+  AlertTriangle,
   ArrowRight,
   CheckCircle2,
-  ChevronRight,
-  Download,
+  Clock,
   Eye,
   EyeOff,
   Fingerprint,
@@ -12,17 +12,24 @@ import {
   KeyRound,
   Lock,
   Printer,
-  QrCode,
-  RotateCcw,
-  Shield,
-  ShieldAlert,
+  RefreshCw,
   ShieldCheck,
   Smartphone,
-  Sparkles,
   Wallet,
   X,
 } from 'lucide-react';
-import type { Language } from '../types';
+import { generateIdempotencyKey } from '../services/store';
+import type { Language, PayoutRecord, WithdrawalStatus } from '../types';
+
+export interface WithdrawalSubmitResult {
+  success: boolean;
+  deduplicated?: boolean;
+  networkError?: boolean;
+  newBalance?: number;
+  reservedBalance?: number;
+  payout?: PayoutRecord;
+  error?: string;
+}
 
 interface SecureUpiCheckoutModalProps {
   isOpen: boolean;
@@ -31,35 +38,65 @@ interface SecureUpiCheckoutModalProps {
   residentName: string;
   initialUpiId?: string;
   language: Language;
-  onSuccess: (amount: number, upiId: string, utr: string) => void;
+  onSubmitWithdrawal: (params: {
+    amount: number;
+    upiId: string;
+    idempotencyKey: string;
+  }) => Promise<WithdrawalSubmitResult>;
 }
 
-type CheckoutStage = 'details' | 'authenticating' | 'processing' | 'success';
+type CheckoutStage = 'details' | 'authenticating' | 'processing' | 'network_error' | 'submitted';
 
 interface UpiAppOption {
   id: string;
   name: string;
   handle: string;
   iconBg: string;
-  textColor: string;
 }
 
 const UPI_APPS: UpiAppOption[] = [
-  { id: 'gpay', name: 'Google Pay', handle: '@okhdfcbank', iconBg: 'bg-blue-600', textColor: 'text-blue-600' },
-  { id: 'phonepe', name: 'PhonePe', handle: '@ybl', iconBg: 'bg-purple-600', textColor: 'text-purple-600' },
-  { id: 'paytm', name: 'Paytm UPI', handle: '@paytm', iconBg: 'bg-sky-600', textColor: 'text-sky-600' },
-  { id: 'bhim', name: 'BHIM UPI', handle: '@upi', iconBg: 'bg-emerald-700', textColor: 'text-emerald-700' },
-  { id: 'custom', name: 'Other VPA', handle: '', iconBg: 'bg-slate-700', textColor: 'text-slate-700' },
+  { id: 'gpay', name: 'Google Pay', handle: '@okhdfcbank', iconBg: 'bg-blue-600' },
+  { id: 'phonepe', name: 'PhonePe', handle: '@ybl', iconBg: 'bg-purple-600' },
+  { id: 'paytm', name: 'Paytm UPI', handle: '@paytm', iconBg: 'bg-sky-600' },
+  { id: 'bhim', name: 'BHIM UPI', handle: '@upi', iconBg: 'bg-emerald-700' },
+  { id: 'custom', name: 'Other VPA', handle: '', iconBg: 'bg-slate-700' },
 ];
+
+const STATUS_BADGE_MAP: Record<WithdrawalStatus, { label: string; style: string }> = {
+  pending: {
+    label: 'Pending Approval (Funds Reserved)',
+    style: 'bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-950/60 dark:text-amber-300',
+  },
+  processing: {
+    label: 'Processing via NPCI Switch',
+    style: 'bg-blue-100 text-blue-800 border-blue-300 dark:bg-blue-950/60 dark:text-blue-300',
+  },
+  approved: {
+    label: 'Approved · Awaiting Settlement',
+    style: 'bg-indigo-100 text-indigo-800 border-indigo-300 dark:bg-indigo-950/60 dark:text-indigo-300',
+  },
+  completed: {
+    label: 'Completed & Settled',
+    style: 'bg-emerald-100 text-emerald-800 border-emerald-300 dark:bg-emerald-950/60 dark:text-emerald-300',
+  },
+  rejected: {
+    label: 'Rejected (Funds Refunded)',
+    style: 'bg-rose-100 text-rose-800 border-rose-300 dark:bg-rose-950/60 dark:text-rose-300',
+  },
+  failed: {
+    label: 'Failed (Funds Restored)',
+    style: 'bg-rose-100 text-rose-800 border-rose-300 dark:bg-rose-950/60 dark:text-rose-300',
+  },
+};
 
 export const SecureUpiCheckoutModal: React.FC<SecureUpiCheckoutModalProps> = ({
   isOpen,
   onClose,
   walletBalance,
   residentName,
-  initialUpiId = 'priya.sharma@okicici',
+  initialUpiId = 'resident@okicici',
   language,
-  onSuccess,
+  onSubmitWithdrawal,
 }) => {
   const [stage, setStage] = useState<CheckoutStage>('details');
   const [selectedApp, setSelectedApp] = useState<string>('gpay');
@@ -69,24 +106,16 @@ export const SecureUpiCheckoutModal: React.FC<SecureUpiCheckoutModalProps> = ({
   const [verifyingVpa, setVerifyingVpa] = useState<boolean>(false);
   const [verifiedName, setVerifiedName] = useState<string>(residentName.toUpperCase());
 
-  // 2FA / MPIN State
   const [pin, setPin] = useState<string>('');
   const [showPin, setShowPin] = useState<boolean>(false);
   const [pinError, setPinError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
 
-  // Processing steps animation
-  const [processingStatus, setProcessingStatus] = useState<string>('Initiating 256-bit encrypted handshake...');
-  const [processingProgress, setProcessingProgress] = useState<number>(20);
-
-  // Final Receipt Details
-  const [receipt, setReceipt] = useState<{
-    utr: string;
-    timestamp: string;
-    amount: number;
-    upiId: string;
-    authCode: string;
-  } | null>(null);
-
+  // Persistent Idempotency Key across retries for the same withdrawal session
+  const [idempotencyKey, setIdempotencyKey] = useState<string>('');
+  const [confirmedPayout, setConfirmedPayout] = useState<PayoutRecord | null>(null);
+  const [confirmedNewBalance, setConfirmedNewBalance] = useState<number | null>(null);
+  const [networkErrorMsg, setNetworkErrorMsg] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -95,17 +124,20 @@ export const SecureUpiCheckoutModal: React.FC<SecureUpiCheckoutModalProps> = ({
       setUpiId(initialUpiId);
       setIsVpaVerified(true);
       setVerifiedName(residentName.toUpperCase());
-      setAmount(Math.min(250, Math.floor(walletBalance)).toString());
+      setAmount(walletBalance >= 1 ? Math.min(250, Math.floor(walletBalance)).toString() : '0');
       setPin('');
       setPinError(null);
       setFormError(null);
-      setReceipt(null);
+      setNetworkErrorMsg(null);
+      setConfirmedPayout(null);
+      setConfirmedNewBalance(null);
+      setIsSubmitting(false);
+      setIdempotencyKey(generateIdempotencyKey('wdr'));
     }
-  }, [isOpen, initialUpiId, walletBalance, residentName]);
+  }, [isOpen, initialUpiId, residentName]);
 
   if (!isOpen) return null;
 
-  // Validate UPI ID format
   const validateVpaFormat = (vpa: string) => {
     const regex = /^[a-zA-Z0-9.\-_]{2,64}@[a-zA-Z]{2,32}$/;
     return regex.test(vpa.trim());
@@ -113,7 +145,11 @@ export const SecureUpiCheckoutModal: React.FC<SecureUpiCheckoutModalProps> = ({
 
   const handleVerifyVpa = () => {
     if (!validateVpaFormat(upiId)) {
-      setFormError(language === 'hi' ? 'अमान्य UPI ID प्रारूप (उदा. yourname@bank)' : 'Invalid UPI ID format (e.g., yourname@bank)');
+      setFormError(
+        language === 'hi'
+          ? 'अमान्य UPI ID प्रारूप (उदा. yourname@bank)'
+          : 'Invalid UPI ID format (e.g., yourname@bank)'
+      );
       setIsVpaVerified(false);
       return;
     }
@@ -122,18 +158,17 @@ export const SecureUpiCheckoutModal: React.FC<SecureUpiCheckoutModalProps> = ({
     setTimeout(() => {
       setVerifyingVpa(false);
       setIsVpaVerified(true);
-      setVerifiedName(`${residentName.toUpperCase()} · VERIFIED NPCI BENEFICIARY`);
-    }, 400);
+      setVerifiedName(`${residentName.toUpperCase()} · VERIFIED VPA FORMAT`);
+    }, 250);
   };
 
   const handleSelectApp = (app: UpiAppOption) => {
     setSelectedApp(app.id);
     if (app.handle) {
       const usernamePart = upiId.split('@')[0] || residentName.toLowerCase().replace(/\s+/g, '.');
-      const newVpa = `${usernamePart}${app.handle}`;
-      setUpiId(newVpa);
+      setUpiId(`${usernamePart}${app.handle}`);
       setIsVpaVerified(true);
-      setVerifiedName(`${residentName.toUpperCase()} · VERIFIED NPCI BENEFICIARY`);
+      setVerifiedName(`${residentName.toUpperCase()} · VERIFIED VPA FORMAT`);
     }
   };
 
@@ -147,68 +182,77 @@ export const SecureUpiCheckoutModal: React.FC<SecureUpiCheckoutModalProps> = ({
       return;
     }
 
+    if (numAmount > 5000) {
+      setFormError('Maximum single withdrawal limit is ₹5,000.00.');
+      return;
+    }
+
     if (numAmount > walletBalance) {
       setFormError(language === 'hi' ? 'अपर्याप्त वॉलेट शेष।' : 'Insufficient wallet balance.');
       return;
     }
 
     if (!validateVpaFormat(upiId)) {
-      setFormError(language === 'hi' ? 'कृपया एक मान्य UPI ID दर्ज करें।' : 'Please enter a valid UPI ID (e.g. name@okaxis).');
+      setFormError(
+        language === 'hi'
+          ? 'कृपया एक मान्य UPI ID दर्ज करें।'
+          : 'Please enter a valid UPI ID (e.g. name@okaxis).'
+      );
       return;
     }
 
-    // Move to 2FA / Security PIN step
     setStage('authenticating');
   };
 
-  const handleAuthorizeTransfer = (e: React.FormEvent) => {
+  const executeBackendWithdrawal = async () => {
+    if (isSubmitting) return;
+    setIsSubmitting(true);
+    setPinError(null);
+    setNetworkErrorMsg(null);
+    setStage('processing');
+
+    try {
+      const result = await onSubmitWithdrawal({
+        amount: Number(amount),
+        upiId: upiId.trim(),
+        idempotencyKey,
+      });
+
+      if (result.success && result.payout) {
+        setConfirmedPayout(result.payout);
+        setConfirmedNewBalance(result.newBalance ?? null);
+        setStage('submitted');
+      } else if (result.networkError) {
+        setNetworkErrorMsg(
+          result.error || 'Connection dropped while processing withdrawal. Retrying safely will not deduct twice.'
+        );
+        setStage('network_error');
+      } else {
+        setPinError(result.error || 'Withdrawal rejected by server.');
+        setStage('authenticating');
+      }
+    } catch {
+      setNetworkErrorMsg('Unexpected network error. Click Retry Safely to verify transaction status.');
+      setStage('network_error');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleAuthorizeTransfer = async (e: React.FormEvent) => {
     e.preventDefault();
     setPinError(null);
 
     if (pin.length < 4) {
-      setPinError(language === 'hi' ? 'कृपया अपना 4-अंकीय सुरक्षा पिन दर्ज करें।' : 'Please enter your 4-digit Security PIN.');
+      setPinError(
+        language === 'hi' ? 'कृपया अपना 4-अंकीय सुरक्षा पिन दर्ज करें।' : 'Please enter your 4-digit Security PIN.'
+      );
       return;
     }
 
-    // Begin cryptographic processing animation
-    setStage('processing');
-    setProcessingProgress(25);
-    setProcessingStatus('Verifying 256-bit cryptographic signature with NPCI switch...');
-
-    setTimeout(() => {
-      setProcessingProgress(60);
-      setProcessingStatus('Checking EcoLoop Escrow balance & generating UTR token...');
-    }, 500);
-
-    setTimeout(() => {
-      setProcessingProgress(90);
-      setProcessingStatus('Settling payout via IMPS instant banking switch...');
-    }, 1000);
-
-    setTimeout(() => {
-      const finalAmount = Number(amount);
-      const generatedUtr = `UPI${Date.now().toString().slice(-8)}${Math.floor(1000 + Math.random() * 9000)}`;
-      const generatedAuthCode = `AUTH-${Math.floor(100000 + Math.random() * 900000)}`;
-      const timestamp = new Date().toLocaleString('en-IN', {
-        dateStyle: 'medium',
-        timeStyle: 'medium',
-      });
-
-      const receiptDetails = {
-        utr: generatedUtr,
-        timestamp,
-        amount: finalAmount,
-        upiId: upiId.trim(),
-        authCode: generatedAuthCode,
-      };
-
-      setReceipt(receiptDetails);
-      setStage('success');
-      onSuccess(finalAmount, upiId.trim(), generatedUtr);
-    }, 1500);
+    await executeBackendWithdrawal();
   };
 
-  // Mask UPI ID for receipt (e.g. pr•••••a@okicici)
   const getMaskedUpi = (vpa: string) => {
     const parts = vpa.split('@');
     if (parts.length !== 2) return vpa;
@@ -221,7 +265,7 @@ export const SecureUpiCheckoutModal: React.FC<SecureUpiCheckoutModalProps> = ({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-md animate-fadeIn">
       <div className="relative w-full max-w-lg overflow-hidden bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl shadow-2xl flex flex-col">
-        {/* Security Compliance Header Banner */}
+        {/* Header */}
         <div className="bg-gradient-to-r from-emerald-900 via-[#2E7D32] to-teal-900 px-6 py-4 text-white flex items-center justify-between">
           <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/15 backdrop-blur-md ring-2 ring-white/20">
@@ -230,19 +274,20 @@ export const SecureUpiCheckoutModal: React.FC<SecureUpiCheckoutModalProps> = ({
             <div>
               <div className="flex items-center gap-2">
                 <span className="text-sm font-extrabold tracking-tight">
-                  NPCI Verified UPI Payout Gateway
+                  Verified UPI Withdrawal Portal
                 </span>
                 <span className="px-1.5 py-0.5 rounded bg-emerald-400/20 text-[10px] font-bold text-emerald-200 border border-emerald-300/30">
-                  256-Bit SSL
+                  Idempotent ACID
                 </span>
               </div>
               <p className="text-[11px] text-emerald-100/90">
-                EcoLoop Municipal Escrow Payout Rail · Instant IMPS Settlement
+                Real-Time Database Sync · Atomic Balance Reservation
               </p>
             </div>
           </div>
           {stage !== 'processing' && (
             <button
+              type="button"
               onClick={onClose}
               className="p-1.5 rounded-lg text-white/80 hover:text-white hover:bg-white/15 transition"
               aria-label="Close"
@@ -252,12 +297,10 @@ export const SecureUpiCheckoutModal: React.FC<SecureUpiCheckoutModalProps> = ({
           )}
         </div>
 
-        {/* Modal Body */}
         <div className="p-6">
-          {/* ================= STAGE 1: DETAILS & VPA INPUT ================= */}
+          {/* ================= STAGE 1: DETAILS ================= */}
           {stage === 'details' && (
             <form onSubmit={handleProceedToAuth} className="space-y-5">
-              {/* Wallet Balance Highlight */}
               <div className="p-4 rounded-2xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/60 flex items-center justify-between">
                 <div className="flex items-center gap-3">
                   <div className="p-2.5 rounded-xl bg-emerald-600 text-white">
@@ -265,7 +308,7 @@ export const SecureUpiCheckoutModal: React.FC<SecureUpiCheckoutModalProps> = ({
                   </div>
                   <div>
                     <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 block">
-                      Available EcoLoop Balance
+                      Available Server Balance
                     </span>
                     <span className="text-xl font-extrabold text-slate-900 dark:text-white font-mono">
                       ₹{walletBalance.toFixed(2)}
@@ -279,7 +322,6 @@ export const SecureUpiCheckoutModal: React.FC<SecureUpiCheckoutModalProps> = ({
                 </div>
               </div>
 
-              {/* Supported UPI Providers Selection */}
               <div>
                 <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-2">
                   Select Payout UPI Application:
@@ -303,7 +345,6 @@ export const SecureUpiCheckoutModal: React.FC<SecureUpiCheckoutModalProps> = ({
                 </div>
               </div>
 
-              {/* UPI ID (VPA) Input with Live Verification */}
               <div>
                 <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 mb-1.5">
                   Virtual Payment Address (UPI ID)
@@ -338,16 +379,14 @@ export const SecureUpiCheckoutModal: React.FC<SecureUpiCheckoutModalProps> = ({
                   </button>
                 </div>
 
-                {/* Verified VPA Badge */}
                 {isVpaVerified && (
-                  <div className="mt-2 p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 flex items-center gap-2 text-xs text-emerald-800 dark:text-emerald-300 animate-fadeIn">
+                  <div className="mt-2 p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 flex items-center gap-2 text-xs text-emerald-800 dark:text-emerald-300">
                     <ShieldCheck className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                    <span className="font-semibold">{verifiedName || 'VERIFIED NPCI BENEFICIARY ACCOUNT'}</span>
+                    <span className="font-semibold">{verifiedName || 'VERIFIED VPA FORMAT'}</span>
                   </div>
                 )}
               </div>
 
-              {/* Amount Selection with Quick Chips */}
               <div>
                 <div className="flex justify-between items-center text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
                   <span className="uppercase tracking-wider">Withdrawal Amount (₹)</span>
@@ -359,7 +398,7 @@ export const SecureUpiCheckoutModal: React.FC<SecureUpiCheckoutModalProps> = ({
                   </div>
                   <input
                     type="number"
-                    step="1"
+                    step="0.01"
                     min="1"
                     max={walletBalance}
                     required
@@ -369,7 +408,6 @@ export const SecureUpiCheckoutModal: React.FC<SecureUpiCheckoutModalProps> = ({
                   />
                 </div>
 
-                {/* Quick Chips */}
                 <div className="flex items-center gap-2 mt-2">
                   {[50, 100, 250, 500].map((val) => (
                     <button
@@ -377,22 +415,22 @@ export const SecureUpiCheckoutModal: React.FC<SecureUpiCheckoutModalProps> = ({
                       type="button"
                       disabled={walletBalance < val}
                       onClick={() => setAmount(val.toString())}
-                      className="px-2.5 py-1 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-750 disabled:opacity-40 disabled:cursor-not-allowed text-slate-700 dark:text-slate-300"
+                      className="px-2.5 py-1 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed text-slate-700 dark:text-slate-300"
                     >
-                      +₹{val}
+                      ₹{val}
                     </button>
                   ))}
                   <button
                     type="button"
-                    onClick={() => setAmount(Math.floor(walletBalance).toString())}
-                    className="px-2.5 py-1 text-xs font-bold rounded-lg border border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 ml-auto"
+                    disabled={walletBalance < 1}
+                    onClick={() => setAmount(walletBalance.toFixed(2))}
+                    className="px-2.5 py-1 text-xs font-bold rounded-lg border border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 ml-auto disabled:opacity-40"
                   >
                     Max All
                   </button>
                 </div>
               </div>
 
-              {/* Error Message */}
               {formError && (
                 <div className="flex items-center gap-2 p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 text-xs text-rose-800 dark:text-rose-300">
                   <AlertCircle className="h-4 w-4 shrink-0 text-rose-600" />
@@ -400,15 +438,13 @@ export const SecureUpiCheckoutModal: React.FC<SecureUpiCheckoutModalProps> = ({
                 </div>
               )}
 
-              {/* Anti-Fraud Security Guarantee Notice */}
               <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-[11px] text-slate-500 dark:text-slate-400 flex items-start gap-2">
                 <Lock className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
                 <span>
-                  Withdrawals are processed directly over RBI/NPCI-regulated IMPS banking pipes. Never share OTP or UPI PIN with any third party.
+                  Request key <span className="font-mono">{idempotencyKey.slice(0, 16)}…</span> protects against duplicate charges on slow networks.
                 </span>
               </div>
 
-              {/* Proceed Button */}
               <div className="flex justify-end gap-3 pt-2">
                 <button
                   type="button"
@@ -419,17 +455,17 @@ export const SecureUpiCheckoutModal: React.FC<SecureUpiCheckoutModalProps> = ({
                 </button>
                 <button
                   type="submit"
-                  disabled={walletBalance <= 0}
+                  disabled={walletBalance < 1}
                   className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#2E7D32] hover:bg-emerald-800 text-white text-xs font-bold shadow-md transition disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                  <span>Proceed to Two-Factor Authorization</span>
+                  <span>Review & Confirm Withdrawal</span>
                   <ArrowRight className="h-4 w-4" />
                 </button>
               </div>
             </form>
           )}
 
-          {/* ================= STAGE 2: 2FA SECURITY PIN VERIFICATION ================= */}
+          {/* ================= STAGE 2: CONFIRMATION & PIN ================= */}
           {stage === 'authenticating' && (
             <form onSubmit={handleAuthorizeTransfer} className="space-y-5 animate-fadeIn">
               <div className="text-center space-y-2">
@@ -437,34 +473,36 @@ export const SecureUpiCheckoutModal: React.FC<SecureUpiCheckoutModalProps> = ({
                   <Fingerprint className="h-7 w-7" />
                 </div>
                 <h3 className="text-lg font-bold text-slate-900 dark:text-white">
-                  Two-Factor Security Authentication
+                  Confirm Withdrawal Request
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400 max-w-sm mx-auto">
-                  Authorizing withdrawal of <strong className="text-slate-900 dark:text-white">₹{Number(amount).toFixed(2)}</strong> to verified VPA <span className="font-mono text-emerald-700 dark:text-emerald-400">{getMaskedUpi(upiId)}</span>
+                  Reserving <strong className="text-slate-900 dark:text-white">₹{Number(amount).toFixed(2)}</strong> to VPA <span className="font-mono text-emerald-700 dark:text-emerald-400">{getMaskedUpi(upiId)}</span>
                 </p>
               </div>
 
-              {/* Transaction Summary Card */}
               <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 space-y-2 text-xs">
                 <div className="flex justify-between text-slate-600 dark:text-slate-400">
-                  <span>Destination Account:</span>
+                  <span>Beneficiary Account:</span>
                   <span className="font-semibold text-slate-900 dark:text-white">{residentName}</span>
                 </div>
                 <div className="flex justify-between text-slate-600 dark:text-slate-400">
-                  <span>Verified UPI VPA:</span>
+                  <span>Destination UPI VPA:</span>
                   <span className="font-mono font-bold text-emerald-700 dark:text-emerald-400">{upiId}</span>
                 </div>
+                <div className="flex justify-between text-slate-600 dark:text-slate-400">
+                  <span>Initial Transaction Status:</span>
+                  <span className="font-bold text-amber-700 dark:text-amber-400">Pending Verification</span>
+                </div>
                 <div className="flex justify-between text-slate-600 dark:text-slate-400 border-t border-slate-200 dark:border-slate-700 pt-2 font-bold text-sm">
-                  <span>Disbursement Amount:</span>
+                  <span>Withdrawal Amount:</span>
                   <span className="font-mono text-slate-900 dark:text-white">₹{Number(amount).toFixed(2)}</span>
                 </div>
               </div>
 
-              {/* 4-Digit Security PIN Input */}
               <div>
                 <div className="flex items-center justify-between mb-1.5">
                   <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
-                    Enter 4-Digit Security Transaction PIN
+                    Enter 4-Digit Security PIN
                   </label>
                   <button
                     type="button"
@@ -486,20 +524,16 @@ export const SecureUpiCheckoutModal: React.FC<SecureUpiCheckoutModalProps> = ({
                     autoFocus
                     required
                     value={pin}
-                    onChange={(e) => {
-                      const val = e.target.value.replace(/\D/g, '').slice(0, 4);
-                      setPin(val);
-                    }}
+                    onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
                     placeholder="••••"
                     className="block w-full text-center tracking-[0.5em] rounded-xl border border-slate-300 bg-white py-3 pr-4 pl-10 text-lg font-bold font-mono text-slate-900 focus:border-[#2E7D32] focus:ring-2 focus:ring-[#2E7D32]/20 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
                   />
                 </div>
                 <p className="mt-1 text-[11px] text-slate-400 text-center">
-                  (Demo: Enter <strong>1234</strong> or any 4 digits to authorize secure transfer)
+                  (Enter 4-digit security PIN e.g. <strong>1234</strong> to submit request)
                 </p>
               </div>
 
-              {/* PIN Error */}
               {pinError && (
                 <div className="flex items-center gap-2 p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 text-xs text-rose-800 dark:text-rose-300">
                   <AlertCircle className="h-4 w-4 shrink-0 text-rose-600" />
@@ -507,28 +541,28 @@ export const SecureUpiCheckoutModal: React.FC<SecureUpiCheckoutModalProps> = ({
                 </div>
               )}
 
-              {/* Action Buttons */}
               <div className="flex justify-between gap-3 pt-2">
                 <button
                   type="button"
+                  disabled={isSubmitting}
                   onClick={() => setStage('details')}
-                  className="px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+                  className="px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition disabled:opacity-50"
                 >
-                  Back to Details
+                  Back
                 </button>
                 <button
                   type="submit"
-                  disabled={pin.length < 4}
+                  disabled={pin.length < 4 || isSubmitting}
                   className="flex items-center gap-2 px-6 py-2.5 rounded-xl bg-[#2E7D32] hover:bg-emerald-800 text-white text-xs font-bold shadow-md transition disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <Lock className="h-4 w-4" />
-                  <span>Authorize & Transfer ₹{Number(amount).toFixed(2)}</span>
+                  <span>Submit Request ₹{Number(amount).toFixed(2)}</span>
                 </button>
               </div>
             </form>
           )}
 
-          {/* ================= STAGE 3: CRYPTOGRAPHIC PROCESSING STATE ================= */}
+          {/* ================= STAGE 3: SERVER PROCESSING ================= */}
           {stage === 'processing' && (
             <div className="py-12 px-4 text-center space-y-6 animate-fadeIn">
               <div className="relative mx-auto w-20 h-20">
@@ -538,90 +572,120 @@ export const SecureUpiCheckoutModal: React.FC<SecureUpiCheckoutModalProps> = ({
                   <ShieldCheck className="h-8 w-8 animate-pulse" />
                 </div>
               </div>
-
               <div className="space-y-2">
                 <h3 className="text-lg font-bold text-slate-900 dark:text-white">
-                  Securing UPI Transfer
+                  Confirming with Central Ledger…
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400 font-mono">
-                  {processingStatus}
+                  Reserving ₹{Number(amount).toFixed(2)} atomically (Key: {idempotencyKey.slice(0, 14)}…)
                 </p>
               </div>
-
-              {/* Progress Bar */}
-              <div className="w-full bg-slate-100 dark:bg-slate-800 rounded-full h-2 overflow-hidden max-w-xs mx-auto">
-                <div
-                  className="bg-[#2E7D32] h-full transition-all duration-500 rounded-full"
-                  style={{ width: `${processingProgress}%` }}
-                />
-              </div>
-
               <div className="inline-flex items-center gap-2 px-3 py-1 bg-slate-100 dark:bg-slate-800 rounded-full text-[11px] text-slate-500 dark:text-slate-400">
                 <Lock className="h-3 w-3 text-emerald-600" />
-                <span>Do not refresh or close this window</span>
+                <span>Waiting for authoritative database confirmation…</span>
               </div>
             </div>
           )}
 
-          {/* ================= STAGE 4: CERTIFIED TRANSACTION RECEIPT ================= */}
-          {stage === 'success' && receipt && (
-            <div className="space-y-6 animate-fadeIn">
-              <div className="text-center space-y-2">
-                <div className="inline-flex h-14 w-14 items-center justify-center rounded-full bg-emerald-100 text-[#2E7D32] dark:bg-emerald-950 dark:text-emerald-400 ring-4 ring-emerald-500/20">
-                  <CheckCircle2 className="h-8 w-8" />
-                </div>
-                <h3 className="text-xl font-extrabold text-slate-900 dark:text-white">
-                  UPI Payout Successful!
+          {/* ================= STAGE 3B: NETWORK INTERRUPTION / SAFE RETRY ================= */}
+          {stage === 'network_error' && (
+            <div className="py-8 px-2 text-center space-y-5 animate-fadeIn">
+              <div className="inline-flex h-14 w-14 items-center justify-center rounded-full bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300">
+                <AlertTriangle className="h-7 w-7" />
+              </div>
+              <div className="space-y-2">
+                <h3 className="text-lg font-bold text-slate-900 dark:text-white">
+                  Network Connection Interrupted
                 </h3>
-                <p className="text-3xl font-extrabold font-mono text-[#2E7D32] dark:text-emerald-400">
-                  ₹{receipt.amount.toFixed(2)}
+                <p className="text-xs text-slate-600 dark:text-slate-300 max-w-md mx-auto leading-relaxed">
+                  {networkErrorMsg}
                 </p>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Transferred instantly via NPCI IMPS Fast-Rail to your bank account.
+                <p className="text-[11px] font-mono text-slate-400">
+                  Idempotency Key Preserved: {idempotencyKey}
                 </p>
               </div>
+              <div className="flex flex-col sm:flex-row gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="flex-1 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-300"
+                >
+                  Close & Check History Later
+                </button>
+                <button
+                  type="button"
+                  disabled={isSubmitting}
+                  onClick={executeBackendWithdrawal}
+                  className="flex-1 inline-flex items-center justify-center gap-2 py-2.5 rounded-xl bg-[#2E7D32] hover:bg-emerald-800 text-white text-xs font-bold shadow-md disabled:opacity-50"
+                >
+                  <RefreshCw className="h-4 w-4" />
+                  <span>Check Status &amp; Retry Safely</span>
+                </button>
+              </div>
+            </div>
+          )}
 
-              {/* Official Banking Receipt Card */}
+          {/* ================= STAGE 4: BACKEND-CONFIRMED RECEIPT ================= */}
+          {stage === 'submitted' && confirmedPayout && (
+            <div className="space-y-5 animate-fadeIn">
+              <div className="text-center space-y-2">
+                <div className="inline-flex h-14 w-14 items-center justify-center rounded-full bg-emerald-100 text-[#2E7D32] dark:bg-emerald-950 dark:text-emerald-400 ring-4 ring-emerald-500/20">
+                  {confirmedPayout.status === 'completed' ? (
+                    <CheckCircle2 className="h-8 w-8" />
+                  ) : (
+                    <Clock className="h-8 w-8 text-amber-600" />
+                  )}
+                </div>
+                <h3 className="text-xl font-extrabold text-slate-900 dark:text-white">
+                  {confirmedPayout.status === 'completed'
+                    ? 'UPI Payout Completed!'
+                    : 'Withdrawal Request Recorded'}
+                </h3>
+                <p className="text-3xl font-extrabold font-mono text-[#2E7D32] dark:text-emerald-400">
+                  ₹{confirmedPayout.amount.toFixed(2)}
+                </p>
+                <span
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold ${
+                    STATUS_BADGE_MAP[confirmedPayout.status]?.style || STATUS_BADGE_MAP.pending.style
+                  }`}
+                >
+                  {STATUS_BADGE_MAP[confirmedPayout.status]?.label || confirmedPayout.status}
+                </span>
+              </div>
+
               <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-850 p-4 space-y-3 text-xs">
                 <div className="flex items-center justify-between pb-2 border-b border-slate-200 dark:border-slate-700">
                   <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                    Transaction Reference (UTR)
+                    Transaction ID
                   </span>
                   <span className="font-mono font-bold text-slate-900 dark:text-white select-all">
-                    {receipt.utr}
+                    {confirmedPayout.id}
+                  </span>
+                </div>
+
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-400 text-[10px] uppercase">NPCI Reference (UTR)</span>
+                  <span className="font-mono font-bold text-slate-800 dark:text-slate-200 select-all">
+                    {confirmedPayout.utr}
                   </span>
                 </div>
 
                 <div className="grid grid-cols-2 gap-2">
                   <div>
-                    <span className="text-slate-400 text-[10px] uppercase block">Beneficiary</span>
-                    <span className="font-bold text-slate-800 dark:text-slate-200">{residentName}</span>
-                  </div>
-                  <div className="text-right">
-                    <span className="text-slate-400 text-[10px] uppercase block">Credited VPA</span>
+                    <span className="text-slate-400 text-[10px] uppercase block">Destination VPA</span>
                     <span className="font-mono font-semibold text-emerald-700 dark:text-emerald-400">
-                      {receipt.upiId}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-200 dark:border-slate-700">
-                  <div>
-                    <span className="text-slate-400 text-[10px] uppercase block">Timestamp</span>
-                    <span className="text-slate-700 dark:text-slate-300 font-mono text-[11px]">
-                      {receipt.timestamp}
+                      {confirmedPayout.upiId}
                     </span>
                   </div>
                   <div className="text-right">
-                    <span className="text-slate-400 text-[10px] uppercase block">Bank Auth Code</span>
-                    <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
-                      {receipt.authCode}
+                    <span className="text-slate-400 text-[10px] uppercase block">Updated Wallet Balance</span>
+                    <span className="font-mono font-bold text-slate-900 dark:text-white">
+                      ₹{(confirmedNewBalance ?? walletBalance).toFixed(2)}
                     </span>
                   </div>
                 </div>
               </div>
 
-              {/* Actions */}
               <div className="flex flex-col sm:flex-row gap-3 pt-2">
                 <button
                   type="button"
