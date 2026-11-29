@@ -236,7 +236,7 @@ export const WorkerDashboard: React.FC<WorkerDashboardProps> = ({
           </p>
         </div>
 
-        {/* Rating and Commission Quick Pill */}
+        {/* Rating and Monthly Stipend Quick Pill */}
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2 text-xs font-bold text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-300">
             <Star className="h-4 w-4 fill-amber-500 text-amber-500" />
@@ -754,10 +754,6 @@ export const WorkerDashboard: React.FC<WorkerDashboardProps> = ({
                 <div className="flex justify-between">
                   <span>Bag Restocking & Hygiene:</span>
                   <span className="font-bold text-slate-900 dark:text-white">₹2,500.00</span>
-                </div>
-                <div className="flex justify-between text-slate-400">
-                  <span>Doorstep Commission:</span>
-                  <span className="font-bold text-rose-500">None (Kiosk Only)</span>
                 </div>
               </div>
             </div>

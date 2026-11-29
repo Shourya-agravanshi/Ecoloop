@@ -2137,10 +2137,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     <span className="font-mono font-bold text-slate-900 dark:text-white">₹3.00 / kg</span>
                   </div>
                   <div className="flex justify-between">
-                    <span>Doorstep Commission:</span>
-                    <span className="font-semibold text-rose-600 dark:text-rose-400">None (Kiosk-Only Pilot)</span>
-                  </div>
-                  <div className="flex justify-between">
                     <span>Worker Monthly Honorarium:</span>
                     <span className="font-mono font-bold text-slate-900 dark:text-white">₹6,500.00 / mo</span>
                   </div>
