@@ -1,4 +1,5 @@
 import type { AuthUser, UserRole } from '../types';
+import { store } from './store';
 
 const SESSION_STORAGE_KEY = 'ecoloop_auth_session';
 const LOGIN_ATTEMPTS_STORAGE_KEY = 'ecoloop_login_attempts';
@@ -215,7 +216,50 @@ class AuthService {
     const cleanUsername = usernameInput.trim().toLowerCase();
     const cleanPassword = passwordInput.trim();
 
-    const account = DEMO_ACCOUNTS[cleanUsername];
+    // 1. First check hardcoded demo accounts
+    let account = DEMO_ACCOUNTS[cleanUsername];
+
+    // 2. If not found in DEMO_ACCOUNTS, search dynamically registered residents in store
+    if (!account) {
+      const dynamicResident = store.getResidents().find(
+        (r) =>
+          (r.username && r.username.trim().toLowerCase() === cleanUsername) ||
+          r.id.trim().toLowerCase() === cleanUsername
+      );
+
+      if (dynamicResident) {
+        account = {
+          username: dynamicResident.username || dynamicResident.id.toLowerCase(),
+          passwordHash: 'password', // Standard default pilot password for enrolled residents
+          role: 'resident',
+          name: dynamicResident.name,
+          id: dynamicResident.id,
+          email: dynamicResident.email || `${dynamicResident.id.toLowerCase()}@resident.ecoloop.in`,
+          phone: dynamicResident.phone,
+        };
+      }
+    }
+
+    // 3. Also support dynamically registered workers in store
+    if (!account) {
+      const dynamicWorker = store.getWorkers().find(
+        (w) =>
+          (w.username && w.username.trim().toLowerCase() === cleanUsername) ||
+          w.id.trim().toLowerCase() === cleanUsername
+      );
+
+      if (dynamicWorker) {
+        account = {
+          username: dynamicWorker.username || dynamicWorker.id.toLowerCase(),
+          passwordHash: 'password', // Standard default pilot password for enrolled field staff
+          role: 'worker',
+          name: dynamicWorker.name,
+          id: dynamicWorker.id,
+          email: dynamicWorker.email || `${dynamicWorker.id.toLowerCase()}@worker.ecoloop.in`,
+          phone: dynamicWorker.phone,
+        };
+      }
+    }
 
     if (!account) {
       const updatedLimit = this.recordFailedAttempt();
