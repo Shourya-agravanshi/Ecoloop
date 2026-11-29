@@ -64,25 +64,20 @@ class AuthService {
   private listeners: ((user: AuthUser | null) => void)[] = [];
 
   constructor() {
-    this.loadSession();
+    // Purge any stored persistent session so credentials must be re-entered on every reload
+    this.purgeStorage();
   }
 
-  private loadSession(): void {
+  private purgeStorage(): void {
     try {
-      if (typeof localStorage === 'undefined') return;
-      const stored = localStorage.getItem(SESSION_STORAGE_KEY);
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        // Verify expiration or structure
-        if (parsed && parsed.token && parsed.role && parsed.username) {
-          this.currentUser = parsed;
-        }
-      }
-    } catch (err) {
-      console.error('Failed to parse auth session:', err);
       if (typeof localStorage !== 'undefined') {
         localStorage.removeItem(SESSION_STORAGE_KEY);
       }
+      if (typeof sessionStorage !== 'undefined') {
+        sessionStorage.removeItem(SESSION_STORAGE_KEY);
+      }
+    } catch {
+      // Ignore storage errors in restricted environments
     }
   }
 
@@ -98,9 +93,7 @@ class AuthService {
   }
 
   public getCurrentUser(): AuthUser | null {
-    if (!this.currentUser) {
-      this.loadSession();
-    }
+    // Ephemeral in-memory state only: always returns null upon page reload until user logs in
     return this.currentUser;
   }
 
@@ -148,7 +141,7 @@ class AuthService {
       };
     }
 
-    // Generate secure session token representation
+    // Generate secure session token representation (in-memory only for current page lifecycle)
     const token = `eco_${account.role}_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
     const authUser: AuthUser = {
       id: account.id,
@@ -163,10 +156,9 @@ class AuthService {
       },
     };
 
+    // Keep session strictly in-memory; do not save to localStorage so reloading requires credentials
     this.currentUser = authUser;
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(authUser));
-    }
+    this.purgeStorage();
     this.notify();
 
     return {
@@ -177,9 +169,7 @@ class AuthService {
 
   public logout(): void {
     this.currentUser = null;
-    if (typeof localStorage !== 'undefined') {
-      localStorage.removeItem(SESSION_STORAGE_KEY);
-    }
+    this.purgeStorage();
     this.notify();
   }
 }

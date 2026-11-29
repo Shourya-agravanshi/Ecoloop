@@ -64,22 +64,22 @@ export default function App() {
 
     const user = authService.getCurrentUser();
 
-    // Check login routes
-    if (route.startsWith('login') || route === '') {
-      if (user) {
-        window.location.hash = `#/${user.role}`;
-        return;
+    // If not authenticated, always route to login asking for credentials cleanly
+    if (!user) {
+      if (route !== 'login' && route !== '') {
+        window.location.replace('#/login');
       }
+      return;
+    }
+
+    // Check login routes for authenticated user
+    if (route.startsWith('login') || route === '') {
+      window.location.hash = `#/${user.role}`;
       return;
     }
 
     // Protected Dashboard Routes
     if (route === 'admin') {
-      if (!user) {
-        setAccessDeniedMessage('Unauthorized: Please log in with municipal admin credentials.');
-        window.location.replace('#/login');
-        return;
-      }
       if (user.role !== 'admin') {
         setAccessDeniedMessage(
           `Access Denied: As a ${user.role}, you do not have permission to access the Admin Dashboard.`
@@ -93,11 +93,6 @@ export default function App() {
     }
 
     if (route === 'worker') {
-      if (!user) {
-        setAccessDeniedMessage('Unauthorized: Please log in with field worker credentials.');
-        window.location.replace('#/login');
-        return;
-      }
       if (user.role !== 'worker') {
         setAccessDeniedMessage(
           `Access Denied: As a ${user.role}, you do not have permission to access the Worker Dashboard.`
@@ -111,11 +106,6 @@ export default function App() {
     }
 
     if (route === 'resident') {
-      if (!user) {
-        setAccessDeniedMessage('Unauthorized: Please log in with resident credentials.');
-        window.location.replace('#/login');
-        return;
-      }
       if (user.role !== 'resident') {
         setAccessDeniedMessage(
           `Access Denied: As a ${user.role}, you do not have permission to access the Resident Dashboard.`
@@ -129,10 +119,6 @@ export default function App() {
     }
 
     if (route === 'ai-demo') {
-      if (!user) {
-        window.location.replace('#/login');
-        return;
-      }
       setActivePage('ai-demo');
       return;
     }
