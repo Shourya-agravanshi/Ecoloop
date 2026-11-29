@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import {
   AlertCircle,
   ArrowRight,
-  Check,
   Eye,
   EyeOff,
   KeyRound,
@@ -12,7 +11,6 @@ import {
   Recycle,
   Shield,
   ShieldCheck,
-  Sparkles,
   Sun,
   Truck,
   User,
@@ -44,7 +42,6 @@ export const RoleLoginPage: React.FC<RoleLoginPageProps> = ({
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [justAutofilled, setJustAutofilled] = useState(false);
 
   const roleMeta = {
     admin: {
@@ -56,9 +53,6 @@ export const RoleLoginPage: React.FC<RoleLoginPageProps> = ({
       badgeBg: 'bg-indigo-50 border-indigo-200 text-indigo-700 dark:bg-indigo-950/60 dark:border-indigo-800 dark:text-indigo-300',
       headerBg: 'from-slate-900 to-indigo-950 text-white',
       accentBtn: 'bg-indigo-600 hover:bg-indigo-700 text-white focus-visible:outline-indigo-600',
-      demoUser: 'admin',
-      demoPass: 'password',
-      demoLabel: 'Admin Credentials: admin / password',
     },
     worker: {
       titleEn: 'Field Partner & Worker Portal',
@@ -69,9 +63,6 @@ export const RoleLoginPage: React.FC<RoleLoginPageProps> = ({
       badgeBg: 'bg-emerald-50 border-emerald-200 text-emerald-700 dark:bg-emerald-950/60 dark:border-emerald-800 dark:text-emerald-300',
       headerBg: 'from-slate-900 to-emerald-950 text-white',
       accentBtn: 'bg-[#2E7D32] hover:bg-emerald-800 text-white focus-visible:outline-[#2E7D32]',
-      demoUser: 'worker',
-      demoPass: 'password',
-      demoLabel: 'Worker Credentials: worker / password',
     },
     resident: {
       titleEn: 'Community Resident Portal',
@@ -82,19 +73,8 @@ export const RoleLoginPage: React.FC<RoleLoginPageProps> = ({
       badgeBg: 'bg-green-50 border-green-200 text-[#2E7D32] dark:bg-emerald-950/60 dark:border-emerald-800 dark:text-emerald-300',
       headerBg: 'from-slate-900 to-emerald-950 text-white',
       accentBtn: 'bg-[#2E7D32] hover:bg-emerald-800 text-white focus-visible:outline-[#2E7D32]',
-      demoUser: 'user',
-      demoPass: 'password',
-      demoLabel: 'Resident Credentials: user / password',
     },
   }[role];
-
-  const handleAutofillDemo = () => {
-    setUsername(roleMeta.demoUser);
-    setPassword(roleMeta.demoPass);
-    setError(null);
-    setJustAutofilled(true);
-    setTimeout(() => setJustAutofilled(false), 2000);
-  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -208,34 +188,6 @@ export const RoleLoginPage: React.FC<RoleLoginPageProps> = ({
                 </div>
               )}
 
-              {/* Demo Quick Fill Helper */}
-              <div className="mb-5 rounded-xl border border-amber-200 bg-amber-50/70 p-3.5 text-xs text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-1.5 font-bold">
-                    <Sparkles className="h-4 w-4 text-amber-600 dark:text-amber-400" />
-                    <span>Demo Credentials</span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleAutofillDemo}
-                    className="inline-flex items-center gap-1 rounded-md bg-amber-200/80 px-2.5 py-1 text-xs font-bold text-amber-900 transition-colors hover:bg-amber-300 dark:bg-amber-800/60 dark:text-amber-100 dark:hover:bg-amber-700"
-                  >
-                    {justAutofilled ? (
-                      <>
-                        <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-                        <span>Filled!</span>
-                      </>
-                    ) : (
-                      <span>Autofill</span>
-                    )}
-                  </button>
-                </div>
-                <div className="mt-1.5 font-mono text-[11px] text-amber-800 dark:text-amber-300">
-                  User: <span className="font-bold underline">{roleMeta.demoUser}</span> · Pass:{' '}
-                  <span className="font-bold underline">{roleMeta.demoPass}</span>
-                </div>
-              </div>
-
               <form onSubmit={handleSubmit} className="space-y-4">
                 {/* Username Input */}
                 <div>
@@ -256,7 +208,7 @@ export const RoleLoginPage: React.FC<RoleLoginPageProps> = ({
                       required
                       value={username}
                       onChange={(e) => setUsername(e.target.value)}
-                      placeholder={roleMeta.demoUser}
+                      placeholder={language === 'hi' ? 'उपयोगकर्ता नाम दर्ज करें' : 'Enter username'}
                       className="block w-full rounded-xl border border-slate-300 bg-white py-2.5 pr-4 pl-10 text-sm text-slate-900 placeholder:text-slate-400 transition-colors focus:border-[#2E7D32] focus:ring-2 focus:ring-[#2E7D32]/20 focus:outline-hidden dark:border-slate-700 dark:bg-slate-800 dark:text-white dark:placeholder:text-slate-500"
                     />
                   </div>

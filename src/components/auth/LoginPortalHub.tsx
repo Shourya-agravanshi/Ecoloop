@@ -37,8 +37,6 @@ export const LoginPortalHub: React.FC<LoginPortalHubProps> = ({
     colorClasses: string;
     badgeTextEn: string;
     badgeTextHi: string;
-    demoEn: string;
-    demoHi: string;
   }[] = [
     {
       role: 'resident',
@@ -53,8 +51,6 @@ export const LoginPortalHub: React.FC<LoginPortalHubProps> = ({
         'border-green-200 hover:border-[#2E7D32] hover:shadow-green-500/10 dark:border-slate-800 dark:hover:border-emerald-600',
       badgeTextEn: 'Resident Access',
       badgeTextHi: 'निवासी प्रवेश',
-      demoEn: 'user / password',
-      demoHi: 'user / password',
     },
     {
       role: 'worker',
@@ -69,8 +65,6 @@ export const LoginPortalHub: React.FC<LoginPortalHubProps> = ({
         'border-amber-200 hover:border-amber-500 hover:shadow-amber-500/10 dark:border-slate-800 dark:hover:border-amber-600',
       badgeTextEn: 'Worker Access',
       badgeTextHi: 'कार्यकर्ता प्रवेश',
-      demoEn: 'worker / password',
-      demoHi: 'worker / password',
     },
     {
       role: 'admin',
@@ -85,8 +79,6 @@ export const LoginPortalHub: React.FC<LoginPortalHubProps> = ({
         'border-indigo-200 hover:border-indigo-500 hover:shadow-indigo-500/10 dark:border-slate-800 dark:hover:border-indigo-600',
       badgeTextEn: 'Admin Access',
       badgeTextHi: 'प्रशासन प्रवेश',
-      demoEn: 'admin / password',
-      demoHi: 'admin / password',
     },
   ];
 
@@ -173,15 +165,6 @@ export const LoginPortalHub: React.FC<LoginPortalHubProps> = ({
                 <p className="mt-2 text-xs leading-relaxed text-slate-600 dark:text-slate-400">
                   {language === 'hi' ? p.descHi : p.descEn}
                 </p>
-
-                <div className="mt-5 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs dark:border-slate-800 dark:bg-slate-800/60">
-                  <div className="font-semibold text-slate-500 dark:text-slate-400">
-                    Demo Credentials:
-                  </div>
-                  <div className="mt-1 font-mono text-xs font-bold text-slate-800 dark:text-slate-200">
-                    {p.demoEn}
-                  </div>
-                </div>
               </div>
 
               <div className="mt-6 pt-4 border-t border-slate-100 dark:border-slate-800">
