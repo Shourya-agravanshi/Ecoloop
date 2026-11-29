@@ -313,9 +313,21 @@ class AuthService {
         }),
       });
 
-      const data = await res.json();
+      const rawText = await res.text();
+      let data: any = null;
+      try {
+        data = rawText ? JSON.parse(rawText) : null;
+      } catch {
+        data = null;
+      }
 
-      if (!res.ok || !data.success) {
+      if (!res.ok || !data?.success) {
+        if (res.status >= 500 || !data) {
+          return {
+            success: false,
+            error: data?.error || `Authentication service returned HTTP ${res.status}. Please retry in a moment.`,
+          };
+        }
         const localLimit = this.recordFailedAttempt();
         return {
           success: false,
