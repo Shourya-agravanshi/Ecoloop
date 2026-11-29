@@ -1412,7 +1412,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       {activeTab === 'gamification' && (
         <div className="space-y-6">
           {/* Header Banner */}
-          <div className="rounded-3xl border border-slate-200 bg-gradient-to-r from-emerald-850 via-teal-900 to-slate-900 p-6 text-white shadow-xl sm:p-8">
+          <div className="rounded-3xl border border-slate-200 bg-gradient-to-r from-emerald-900 via-teal-900 to-slate-900 p-6 text-white shadow-xl sm:p-8">
             <div className="flex flex-col gap-6 md:flex-row md:items-center md:justify-between">
               <div className="space-y-2 max-w-xl">
                 <div className="inline-flex items-center gap-2 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold text-emerald-200">
@@ -1704,7 +1704,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               {certificates.map((cert) => (
                 <div
                   key={cert.id}
-                  className="p-5 rounded-2xl border border-amber-300/80 bg-gradient-to-br from-amber-50/50 via-white to-emerald-50/40 dark:border-amber-600/40 dark:from-slate-800 dark:via-slate-850 dark:to-slate-900 shadow-sm space-y-3"
+                  className="p-5 rounded-2xl border border-amber-300/80 bg-gradient-to-br from-amber-50/50 via-white to-emerald-50/40 dark:border-amber-600/40 dark:from-slate-900 dark:via-slate-900 dark:to-slate-900 shadow-sm space-y-3"
                 >
                   <div className="flex items-start justify-between">
                     <div>

@@ -538,18 +538,18 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
           </div>
 
           {/* Community Recycling Standing & Rewards Highlight Card */}
-          <div className="rounded-2xl border-2 border-emerald-500/30 bg-gradient-to-r from-emerald-50 via-white to-amber-50 p-5 shadow-sm dark:border-emerald-500/20 dark:from-slate-850 dark:via-slate-800 dark:to-slate-850">
+          <div className="rounded-2xl border-2 border-emerald-500/30 bg-gradient-to-r from-emerald-50 via-white to-amber-50 p-5 shadow-sm dark:border-emerald-500/30 dark:from-slate-900 dark:via-slate-900 dark:to-emerald-950/40">
             <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
               <div className="flex items-center gap-4">
-                <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-amber-500/10 text-amber-600 ring-2 ring-amber-400/30 dark:bg-amber-950/40 dark:text-amber-400">
+                <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-amber-500/10 text-amber-600 ring-2 ring-amber-400/30 dark:bg-amber-950/50 dark:text-amber-400 dark:ring-amber-500/30">
                   <Trophy className="h-7 w-7" />
                 </div>
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-bold text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
+                    <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-bold text-emerald-800 dark:bg-emerald-950/80 dark:text-emerald-300 dark:border dark:border-emerald-800/60">
                       ★ Society Leaderboard
                     </span>
-                    <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-bold text-amber-800 dark:bg-amber-950 dark:text-amber-300">
+                    <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-bold text-amber-800 dark:bg-amber-950/80 dark:text-amber-300 dark:border dark:border-amber-800/60">
                       Rank #{userRank} in {profile.society || 'Indiranagar'}
                     </span>
                   </div>
@@ -574,7 +574,7 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
                 <button
                   type="button"
                   onClick={() => setCertificatesModalOpen(true)}
-                  className="flex items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs font-bold text-amber-800 shadow-sm transition hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-300"
+                  className="flex items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs font-bold text-amber-800 shadow-sm transition hover:bg-amber-100 dark:border-amber-700/60 dark:bg-amber-950/50 dark:text-amber-300 hover:dark:bg-amber-900/40"
                 >
                   <Award className="h-4 w-4" />
                   <span>Certificates ({certificates.length})</span>
@@ -582,9 +582,9 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
                 <button
                   type="button"
                   onClick={() => setRewardsModalOpen(true)}
-                  className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold text-slate-700 shadow-sm transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                  className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold text-slate-700 shadow-sm transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800/90 dark:text-slate-200 hover:dark:bg-slate-800"
                 >
-                  <Gift className="h-4 w-4 text-emerald-600" />
+                  <Gift className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
                   <span>Redeem Rewards</span>
                 </button>
               </div>

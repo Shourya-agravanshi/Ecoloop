@@ -282,7 +282,7 @@ export const RewardsStoreModal: React.FC<RewardsStoreModalProps> = ({
                   {redemptions.map((red) => (
                     <div
                       key={red.id}
-                      className="p-5 bg-gradient-to-r from-emerald-50/50 via-white to-slate-50 dark:from-slate-800 dark:via-slate-800 dark:to-slate-850 border border-emerald-200 dark:border-emerald-800/60 rounded-2xl shadow-sm space-y-3"
+                      className="p-5 bg-gradient-to-r from-emerald-50/50 via-white to-slate-50 dark:from-slate-900 dark:via-slate-900 dark:to-slate-900 border border-emerald-200 dark:border-emerald-800/60 rounded-2xl shadow-sm space-y-3"
                     >
                       <div className="flex items-start justify-between">
                         <div>

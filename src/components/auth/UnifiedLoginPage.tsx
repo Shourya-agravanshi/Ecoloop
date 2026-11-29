@@ -91,7 +91,7 @@ export const UnifiedLoginPage: React.FC<UnifiedLoginPageProps> = ({
               type="button"
               onClick={onToggleLanguage}
               aria-label="Toggle language"
-              className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-2xs hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-750"
+              className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-2xs hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
             >
               <Languages className="h-4 w-4" />
               <span>{language === 'en' ? 'हिन्दी' : 'English'}</span>
@@ -101,7 +101,7 @@ export const UnifiedLoginPage: React.FC<UnifiedLoginPageProps> = ({
               type="button"
               onClick={onToggleDarkMode}
               aria-label="Toggle dark mode"
-              className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 shadow-2xs hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-750"
+              className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 shadow-2xs hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
             >
               {darkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
             </button>
@@ -123,7 +123,7 @@ export const UnifiedLoginPage: React.FC<UnifiedLoginPageProps> = ({
           {/* Card Container */}
           <div className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-xl dark:border-slate-800 dark:bg-slate-900">
             {/* Top Color Banner */}
-            <div className="bg-gradient-to-r from-emerald-850 via-[#2E7D32] to-teal-850 p-6 text-white text-center">
+            <div className="bg-gradient-to-r from-emerald-900 via-[#2E7D32] to-teal-900 p-6 text-white text-center">
               <div className="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-white/15 backdrop-blur-md mb-3 ring-2 ring-white/20">
                 <ShieldCheck className="h-6 w-6 text-emerald-200" />
               </div>
