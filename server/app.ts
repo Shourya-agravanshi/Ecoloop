@@ -1,8 +1,8 @@
 import crypto from 'node:crypto';
 import express, { NextFunction, Request, Response } from 'express';
-import type { AuthUser, UserRole, WithdrawalStatus } from '../src/types';
-import { backendDb as defaultDb, BackendDatabase } from './db';
-import { eventHub } from './events';
+import type { AuthUser, UserRole, WithdrawalStatus } from '../src/types.js';
+import { backendDb as defaultDb, BackendDatabase } from './db.js';
+import { eventHub } from './events.js';
 
 interface AuthenticatedRequest extends Request {
   user?: AuthUser;

@@ -6,7 +6,7 @@ import {
   ADMIN_FLAGGED_BAGS,
   ADMIN_KIOSKS,
   WORKER_INITIAL_PICKUPS,
-} from '../src/data/mockData';
+} from '../src/data/mockData.js';
 import {
   INITIAL_CERTIFICATES,
   INITIAL_COMPLAINTS,
@@ -18,7 +18,7 @@ import {
   INITIAL_REWARDS,
   INITIAL_VERIFICATIONS,
   INITIAL_WORKERS,
-} from '../src/data/seeds';
+} from '../src/data/seeds.js';
 import type {
   AppNotification,
   CertificateRecord,

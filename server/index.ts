@@ -1,5 +1,5 @@
-import app from './app';
-import { backendDb } from './db';
+import app from './app.js';
+import { backendDb } from './db.js';
 
 const PORT = process.env.PORT || 3001;
 

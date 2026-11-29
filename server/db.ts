@@ -21,15 +21,15 @@ import type {
   WalletTransactionRecord,
   WithdrawalStatus,
   WorkerProfile,
-} from '../src/types';
-import { eventHub } from './events';
+} from '../src/types.js';
+import { eventHub } from './events.js';
 import {
   createStorageDriver,
   hashPassword,
   verifyPassword,
   type DatabaseState,
   type StorageDriver,
-} from './storage';
+} from './storage.js';
 
 export const MAX_LOGIN_ATTEMPTS = 5;
 export const LOCKOUT_WINDOW_MS = 10 * 60 * 1000;
