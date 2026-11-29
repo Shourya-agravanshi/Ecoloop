@@ -12,8 +12,7 @@ import {
 } from 'lucide-react';
 import { AdminDashboard } from './components/AdminDashboard';
 import { AiPurityDemo } from './components/AiPurityDemo';
-import { LoginPortalHub } from './components/auth/LoginPortalHub';
-import { RoleLoginPage } from './components/auth/RoleLoginPage';
+import { UnifiedLoginPage } from './components/auth/UnifiedLoginPage';
 import { ResidentDashboard } from './components/ResidentDashboard';
 import { Sidebar } from './components/Sidebar';
 import { WorkerDashboard } from './components/WorkerDashboard';
@@ -110,7 +109,7 @@ export default function App() {
     if (route === 'admin') {
       if (!user) {
         setAccessDeniedMessage('Unauthorized: Please log in with municipal admin credentials.');
-        window.location.replace('#/login/admin');
+        window.location.replace('#/login');
         setActiveLoginRole('admin');
         return;
       }
@@ -130,7 +129,7 @@ export default function App() {
     if (route === 'worker') {
       if (!user) {
         setAccessDeniedMessage('Unauthorized: Please log in with field worker credentials.');
-        window.location.replace('#/login/worker');
+        window.location.replace('#/login');
         setActiveLoginRole('worker');
         return;
       }
@@ -150,7 +149,7 @@ export default function App() {
     if (route === 'resident') {
       if (!user) {
         setAccessDeniedMessage('Unauthorized: Please log in with resident credentials.');
-        window.location.replace('#/login/resident');
+        window.location.replace('#/login');
         setActiveLoginRole('resident');
         return;
       }
@@ -169,7 +168,7 @@ export default function App() {
 
     if (route === 'ai-demo') {
       if (!user) {
-        window.location.replace('#/login/resident');
+        window.location.replace('#/login');
         setActiveLoginRole('resident');
         return;
       }
@@ -205,18 +204,12 @@ export default function App() {
   };
 
   const handleLogout = () => {
-    const prevRole = currentUser?.role || activeRole || 'resident';
     authService.logout();
     setCurrentUser(null);
-    setActiveLoginRole(prevRole);
+    setActiveLoginRole(null);
     setActiveSubTab('overview');
     // Prevent back navigation to protected pages by replacing state
-    window.location.replace(`#/login/${prevRole}`);
-  };
-
-  const navigateToRoleLogin = (role: UserRole) => {
-    setActiveLoginRole(role);
-    window.location.hash = `#/login/${role}`;
+    window.location.replace('#/login');
   };
 
   const handleSelectPage = (page: PageId) => {
@@ -235,28 +228,16 @@ export default function App() {
   const t = TRANSLATIONS[language];
 
   // -------------------------------------------------------------
-  // VIEW 1: Unauthenticated Views (Role Login or Portal Hub)
+  // VIEW 1: Unauthenticated View (Unified Login Page)
   // -------------------------------------------------------------
   if (!currentUser) {
-    if (activeLoginRole) {
-      return (
-        <RoleLoginPage
-          role={activeLoginRole}
-          language={language}
-          darkMode={darkMode}
-          onLoginSuccess={handleLoginSuccess}
-          onNavigateRoleLogin={navigateToRoleLogin}
-          onToggleLanguage={() => setLanguage((l) => (l === 'en' ? 'hi' : 'en'))}
-          onToggleDarkMode={() => setDarkMode((d) => !d)}
-        />
-      );
-    }
-
     return (
-      <LoginPortalHub
+      <UnifiedLoginPage
         language={language}
         darkMode={darkMode}
-        onSelectRole={navigateToRoleLogin}
+        targetRole={activeLoginRole}
+        accessDeniedMessage={accessDeniedMessage}
+        onLoginSuccess={handleLoginSuccess}
         onToggleLanguage={() => setLanguage((l) => (l === 'en' ? 'hi' : 'en'))}
         onToggleDarkMode={() => setDarkMode((d) => !d)}
       />

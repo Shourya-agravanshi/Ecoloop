@@ -114,7 +114,7 @@ class AuthService {
   public login(
     usernameInput: string,
     passwordInput: string,
-    expectedRole: UserRole
+    expectedRole?: UserRole
   ): LoginResult {
     const cleanUsername = usernameInput.trim().toLowerCase();
     const cleanPassword = passwordInput.trim();
@@ -135,8 +135,8 @@ class AuthService {
       };
     }
 
-    // Role-specific login enforcement
-    if (account.role !== expectedRole) {
+    // Role-specific login enforcement (if an explicit role was requested)
+    if (expectedRole && account.role !== expectedRole) {
       const roleNames: Record<UserRole, string> = {
         admin: 'Admin',
         worker: 'Worker',
@@ -144,7 +144,7 @@ class AuthService {
       };
       return {
         success: false,
-        error: `Access Denied: This account is registered as a ${roleNames[account.role]}. Please use the ${roleNames[account.role]} Login portal.`,
+        error: `Access Denied: Account '${cleanUsername}' is registered as a ${roleNames[account.role]}, not ${roleNames[expectedRole]}.`,
       };
     }
 
