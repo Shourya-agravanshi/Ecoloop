@@ -1,9 +1,32 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
+  AlertCircle,
+  AlertTriangle,
+  ArrowRight,
+  Award,
   CheckCircle2,
-  ClipboardCheck,
+  ChevronDown,
+  Clock,
+  ExternalLink,
+  Filter,
+  Layers,
+  MapPin,
+  MessageSquare,
+  Package,
+  Phone,
+  Plus,
+  RefreshCw,
+  Search,
+  Settings,
+  ShieldCheck,
+  Trash2,
+  Truck,
+  UserCheck,
+  UserPlus,
+  Users,
   Wifi,
   WifiOff,
+  X,
   XCircle,
 } from 'lucide-react';
 import {
@@ -22,37 +45,238 @@ import {
 import {
   ADMIN_CONTAMINATION_SERIES,
   ADMIN_DIVERSION_SERIES,
-  ADMIN_FLAGGED_BAGS,
-  ADMIN_KIOSKS,
   ADMIN_KPIS,
   ADMIN_PARTICIPATION_SERIES,
   ADMIN_RESALE_SERIES,
 } from '../data/mockData';
 import { TRANSLATIONS } from '../i18n';
-import type { FlaggedBagRecord, Language } from '../types';
+import { store } from '../services/store';
+import type {
+  Complaint,
+  ComplaintCategory,
+  ComplaintPriority,
+  ComplaintStatus,
+  FlaggedBagRecord,
+  KioskRecord,
+  Language,
+  ResidentProfile,
+  WorkerProfile,
+  WorkerRoleType,
+} from '../types';
 
 interface AdminDashboardProps {
   language: Language;
   darkMode: boolean;
+  activeSubTab?: 'overview' | 'complaints' | 'residents' | 'workers' | 'settings';
+  onSubTabChange?: (tab: 'overview' | 'complaints' | 'residents' | 'workers' | 'settings') => void;
 }
 
-export const AdminDashboard: React.FC<AdminDashboardProps> = ({ language, darkMode }) => {
+export const AdminDashboard: React.FC<AdminDashboardProps> = ({
+  language,
+  darkMode,
+  activeSubTab: externalSubTab,
+  onSubTabChange,
+}) => {
   const t = TRANSLATIONS[language];
-  const [flaggedBags, setFlaggedBags] = useState<FlaggedBagRecord[]>(ADMIN_FLAGGED_BAGS);
-  const [kioskFilter, setKioskFilter] = useState<'all' | 'online' | 'offline'>('all');
+  const [internalTab, setInternalTab] = useState<'overview' | 'complaints' | 'residents' | 'workers' | 'settings'>('overview');
+  const activeTab = externalSubTab || internalTab;
 
-  const handleReviewAction = (
+  const setActiveTab = (tab: 'overview' | 'complaints' | 'residents' | 'workers' | 'settings') => {
+    setInternalTab(tab);
+    if (onSubTabChange) onSubTabChange(tab);
+  };
+
+  // Live Store State
+  const [residents, setResidents] = useState<ResidentProfile[]>(store.getResidents());
+  const [workers, setWorkers] = useState<WorkerProfile[]>(store.getWorkers());
+  const [complaints, setComplaints] = useState<Complaint[]>(store.getComplaints());
+  const [kiosks, setKiosks] = useState<KioskRecord[]>(store.getKiosks());
+  const [flaggedBags, setFlaggedBags] = useState<FlaggedBagRecord[]>(store.getFlaggedBags());
+
+  // Filter States
+  const [kioskFilter, setKioskFilter] = useState<'all' | 'online' | 'offline'>('all');
+  const [complaintStatusFilter, setComplaintStatusFilter] = useState<'all' | ComplaintStatus>('all');
+  const [complaintSearch, setComplaintSearch] = useState('');
+
+  // Modals & Drawers
+  const [assignModalComplaint, setAssignModalComplaint] = useState<Complaint | null>(null);
+  const [selectedWorkerId, setSelectedWorkerId] = useState('');
+  const [assignNotes, setAssignNotes] = useState('');
+  const [assignPriority, setAssignPriority] = useState<ComplaintPriority>('medium');
+
+  const [detailComplaint, setDetailComplaint] = useState<Complaint | null>(null);
+  const [addCommentText, setAddCommentText] = useState('');
+
+  // New Resident Modal
+  const [showAddResidentModal, setShowAddResidentModal] = useState(false);
+  const [newResidentForm, setNewResidentForm] = useState({
+    name: '',
+    username: '',
+    phone: '',
+    email: '',
+    address: '',
+    ward: 'Ward 14 (Indiranagar)',
+    apartment: '',
+  });
+
+  // New Worker Modal
+  const [showAddWorkerModal, setShowAddWorkerModal] = useState(false);
+  const [newWorkerForm, setNewWorkerForm] = useState({
+    name: '',
+    username: '',
+    phone: '',
+    email: '',
+    role: 'Collection Partner' as WorkerRoleType,
+    zone: 'Indiranagar Zone (Ward 14)',
+  });
+
+  // Action alerts / feedback
+  const [feedbackToast, setFeedbackToast] = useState<string | null>(null);
+
+  const showToast = (msg: string) => {
+    setFeedbackToast(msg);
+    setTimeout(() => setFeedbackToast(null), 3500);
+  };
+
+  useEffect(() => {
+    const unsubscribe = store.subscribe(() => {
+      setResidents(store.getResidents());
+      setWorkers(store.getWorkers());
+      setComplaints(store.getComplaints());
+      setKiosks(store.getKiosks());
+      setFlaggedBags(store.getFlaggedBags());
+    });
+    return unsubscribe;
+  }, []);
+
+  // Summary Metrics
+  const totalResidents = residents.length;
+  const totalWorkers = workers.length;
+  const totalComplaints = complaints.length;
+  const pendingComplaints = complaints.filter((c) => c.status === 'pending').length;
+  const resolvedComplaints = complaints.filter((c) => c.status === 'resolved').length;
+  const inProgressComplaints = complaints.filter((c) => c.status === 'in_progress').length;
+
+  const handleReviewFlaggedBag = (
     bagId: string,
     decision: 'approved_full' | 'confirmed_reduced' | 'rejected'
   ) => {
-    setFlaggedBags((prev) =>
-      prev.map((bag) =>
-        bag.id === bagId ? { ...bag, reviewStatus: decision } : bag
-      )
+    store.reviewFlaggedBag(bagId, decision);
+    showToast(
+      language === 'hi'
+        ? `बैग समीक्षा अपडेट की गई: ${decision}`
+        : `Flagged bag review updated: ${decision}`
     );
   };
 
-  const filteredKiosks = ADMIN_KIOSKS.filter((k) => {
+  const handleOpenAssignModal = (complaint: Complaint) => {
+    setAssignModalComplaint(complaint);
+    setSelectedWorkerId(complaint.assignedWorkerId || workers[0]?.id || '');
+    setAssignNotes(complaint.workerNotes || '');
+    setAssignPriority(complaint.priority || 'medium');
+  };
+
+  const handleConfirmAssignment = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!assignModalComplaint || !selectedWorkerId) return;
+
+    store.assignComplaint(
+      assignModalComplaint.id,
+      selectedWorkerId,
+      assignNotes.trim() || undefined,
+      assignPriority
+    );
+
+    const workerObj = workers.find((w) => w.id === selectedWorkerId);
+    showToast(
+      language === 'hi'
+        ? `शिकायत ${assignModalComplaint.id} ${workerObj?.name || selectedWorkerId} को सौंपी गई`
+        : `Complaint ${assignModalComplaint.id} assigned to ${workerObj?.name || selectedWorkerId}`
+    );
+    setAssignModalComplaint(null);
+  };
+
+  const handleAddComment = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!detailComplaint || !addCommentText.trim()) return;
+
+    store.addComplaintComment(
+      detailComplaint.id,
+      'admin',
+      'Municipal Administrator',
+      addCommentText.trim()
+    );
+    setAddCommentText('');
+    setDetailComplaint(store.getComplaintById(detailComplaint.id) || null);
+    showToast(language === 'hi' ? 'टिप्पणी जोड़ी गई' : 'Comment added to record');
+  };
+
+  const handleCreateResident = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newResidentForm.name || !newResidentForm.phone) return;
+
+    store.addResident({
+      ...newResidentForm,
+      totalDeposits: 0,
+      cleanStreak: 0,
+      walletBalance: 0,
+      lifetimeEarnings: 0,
+      status: 'active',
+    });
+
+    setShowAddResidentModal(false);
+    setNewResidentForm({
+      name: '',
+      username: '',
+      phone: '',
+      email: '',
+      address: '',
+      ward: 'Ward 14 (Indiranagar)',
+      apartment: '',
+    });
+    showToast(language === 'hi' ? 'नया निवासी पंजीकृत हुआ' : 'New resident registered successfully');
+  };
+
+  const handleCreateWorker = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newWorkerForm.name || !newWorkerForm.phone) return;
+
+    store.addWorker({
+      ...newWorkerForm,
+      rating: 5.0,
+      status: 'active',
+      assignedTasksCount: 0,
+      completedTasksCount: 0,
+      weeklyCommission: 0,
+    });
+
+    setShowAddWorkerModal(false);
+    setNewWorkerForm({
+      name: '',
+      username: '',
+      phone: '',
+      email: '',
+      role: 'Collection Partner',
+      zone: 'Indiranagar Zone (Ward 14)',
+    });
+    showToast(language === 'hi' ? 'नया कार्यकर्ता पंजीकृत हुआ' : 'New worker registered successfully');
+  };
+
+  const filteredComplaints = complaints.filter((c) => {
+    if (complaintStatusFilter !== 'all' && c.status !== complaintStatusFilter) return false;
+    if (complaintSearch.trim()) {
+      const q = complaintSearch.toLowerCase();
+      const matchId = c.id.toLowerCase().includes(q);
+      const matchTitle = c.title.toLowerCase().includes(q);
+      const matchResident = c.residentName.toLowerCase().includes(q);
+      const matchWorker = (c.assignedWorkerName || '').toLowerCase().includes(q);
+      const matchWard = c.ward.toLowerCase().includes(q);
+      return matchId || matchTitle || matchResident || matchWorker || matchWard;
+    }
+    return true;
+  });
+
+  const filteredKiosks = kiosks.filter((k) => {
     if (kioskFilter === 'online') return k.online;
     if (kioskFilter === 'offline') return !k.online;
     return true;
@@ -68,496 +292,1541 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ language, darkMo
     fontSize: '13px',
   };
 
+  const priorityBadge = (p: ComplaintPriority) => {
+    switch (p) {
+      case 'urgent':
+        return 'bg-rose-100 text-rose-800 border-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-900';
+      case 'high':
+        return 'bg-amber-100 text-amber-800 border-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-900';
+      case 'medium':
+        return 'bg-blue-100 text-blue-800 border-blue-200 dark:bg-blue-950/60 dark:text-blue-300 dark:border-blue-900';
+      default:
+        return 'bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700';
+    }
+  };
+
+  const statusBadge = (s: ComplaintStatus) => {
+    switch (s) {
+      case 'resolved':
+        return (
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-bold text-[#2E7D32] dark:border-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-300">
+            <CheckCircle2 className="h-3.5 w-3.5" />
+            <span>Resolved</span>
+          </span>
+        );
+      case 'in_progress':
+        return (
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-xs font-bold text-[#1565C0] dark:border-blue-900 dark:bg-blue-950/60 dark:text-blue-300">
+            <Clock className="h-3.5 w-3.5" />
+            <span>In Progress</span>
+          </span>
+        );
+      case 'pending':
+        return (
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-xs font-bold text-amber-800 dark:border-amber-900 dark:bg-amber-950/60 dark:text-amber-300">
+            <AlertTriangle className="h-3.5 w-3.5" />
+            <span>Pending</span>
+          </span>
+        );
+      case 'rejected':
+        return (
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 text-xs font-bold text-slate-700 dark:border-slate-800 dark:bg-slate-800 dark:text-slate-300">
+            <XCircle className="h-3.5 w-3.5" />
+            <span>Rejected</span>
+          </span>
+        );
+    }
+  };
+
   return (
     <div className="space-y-6">
-      {/* Page Header */}
-      <div>
-        <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl dark:text-white">
-          {t.adminWelcome}
-        </h1>
-        <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-          {t.adminSub}
-        </p>
+      {/* Toast Notification */}
+      {feedbackToast && (
+        <div className="fixed bottom-6 right-6 z-50 flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-3 text-sm font-semibold text-white shadow-2xl transition-all dark:bg-white dark:text-slate-900">
+          <CheckCircle2 className="h-4 w-4 text-emerald-400 dark:text-emerald-600" />
+          <span>{feedbackToast}</span>
+        </div>
+      )}
+
+      {/* Header with Admin Badge */}
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <div className="flex items-center gap-2.5">
+            <span className="inline-flex items-center gap-1.5 rounded-md border border-indigo-200 bg-indigo-50 px-2.5 py-0.5 text-xs font-bold text-indigo-700 dark:border-indigo-800 dark:bg-indigo-950/70 dark:text-indigo-300">
+              <ShieldCheck className="h-3.5 w-3.5" />
+              <span>Municipal Pilot Control</span>
+            </span>
+            <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+              Bengaluru East · Ward 14 & 15
+            </span>
+          </div>
+          <h1 className="mt-1 font-display text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl dark:text-white">
+            {t.adminWelcome}
+          </h1>
+          <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
+            {t.adminSub}
+          </p>
+        </div>
+
+        {/* Global Action / Settings Quick Link */}
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setActiveTab('settings')}
+            className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 shadow-2xs hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
+          >
+            <Settings className="h-4 w-4" />
+            <span>System Data</span>
+          </button>
+        </div>
       </div>
 
-      {/* 5 Pilot Target KPI Cards */}
-      <section aria-label={t.kpiSectionTitle}>
-        <h2 className="mb-3 font-display text-sm font-bold text-slate-600 dark:text-slate-300">
-          {t.kpiSectionTitle}
-        </h2>
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
-          {ADMIN_KPIS.map((kpi) => (
-            <div
-              key={kpi.id}
-              className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900"
-            >
+      {/* 5 Core Top Overview Metric Cards */}
+      <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
+        {/* Total Residents */}
+        <div
+          onClick={() => setActiveTab('residents')}
+          className="cursor-pointer rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs transition-all hover:border-[#2E7D32] hover:shadow-md dark:border-slate-800 dark:bg-slate-900"
+        >
+          <div className="flex items-center justify-between text-slate-500 dark:text-slate-400">
+            <span className="text-xs font-semibold">Registered Residents</span>
+            <Users className="h-4 w-4 text-[#2E7D32]" />
+          </div>
+          <div className="mt-2 font-mono-num text-2xl font-extrabold text-slate-900 dark:text-white">
+            {totalResidents}
+          </div>
+          <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+            1,420 households enrolled
+          </p>
+        </div>
+
+        {/* Total Workers */}
+        <div
+          onClick={() => setActiveTab('workers')}
+          className="cursor-pointer rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs transition-all hover:border-amber-500 hover:shadow-md dark:border-slate-800 dark:bg-slate-900"
+        >
+          <div className="flex items-center justify-between text-slate-500 dark:text-slate-400">
+            <span className="text-xs font-semibold">Field Staff & Workers</span>
+            <Truck className="h-4 w-4 text-amber-600" />
+          </div>
+          <div className="mt-2 font-mono-num text-2xl font-extrabold text-slate-900 dark:text-white">
+            {totalWorkers}
+          </div>
+          <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+            Active in Ward 14 & 15
+          </p>
+        </div>
+
+        {/* Total Complaints */}
+        <div
+          onClick={() => {
+            setComplaintStatusFilter('all');
+            setActiveTab('complaints');
+          }}
+          className="cursor-pointer rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs transition-all hover:border-[#1565C0] hover:shadow-md dark:border-slate-800 dark:bg-slate-900"
+        >
+          <div className="flex items-center justify-between text-slate-500 dark:text-slate-400">
+            <span className="text-xs font-semibold">Total Requests</span>
+            <MessageSquare className="h-4 w-4 text-[#1565C0]" />
+          </div>
+          <div className="mt-2 font-mono-num text-2xl font-extrabold text-slate-900 dark:text-white">
+            {totalComplaints}
+          </div>
+          <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+            {inProgressComplaints} currently assigned
+          </p>
+        </div>
+
+        {/* Pending Complaints */}
+        <div
+          onClick={() => {
+            setComplaintStatusFilter('pending');
+            setActiveTab('complaints');
+          }}
+          className="cursor-pointer rounded-2xl border border-amber-200 bg-amber-50/50 p-4 shadow-2xs transition-all hover:border-amber-500 hover:shadow-md dark:border-amber-900/40 dark:bg-amber-950/20"
+        >
+          <div className="flex items-center justify-between text-amber-800 dark:text-amber-300">
+            <span className="text-xs font-bold">Pending Actions</span>
+            <AlertTriangle className="h-4 w-4 text-amber-600" />
+          </div>
+          <div className="mt-2 font-mono-num text-2xl font-extrabold text-amber-900 dark:text-amber-200">
+            {pendingComplaints}
+          </div>
+          <p className="mt-1 text-[11px] font-semibold text-amber-700 dark:text-amber-400">
+            Requires worker dispatch
+          </p>
+        </div>
+
+        {/* Resolved Complaints */}
+        <div
+          onClick={() => {
+            setComplaintStatusFilter('resolved');
+            setActiveTab('complaints');
+          }}
+          className="cursor-pointer rounded-2xl border border-emerald-200 bg-emerald-50/50 p-4 shadow-2xs transition-all hover:border-emerald-500 hover:shadow-md dark:border-emerald-900/40 dark:bg-emerald-950/20"
+        >
+          <div className="flex items-center justify-between text-[#2E7D32] dark:text-emerald-300">
+            <span className="text-xs font-bold">Resolved Requests</span>
+            <CheckCircle2 className="h-4 w-4 text-[#2E7D32]" />
+          </div>
+          <div className="mt-2 font-mono-num text-2xl font-extrabold text-[#2E7D32] dark:text-emerald-200">
+            {resolvedComplaints}
+          </div>
+          <p className="mt-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+            {totalComplaints > 0 ? Math.round((resolvedComplaints / totalComplaints) * 100) : 100}% resolution rate
+          </p>
+        </div>
+      </div>
+
+      {/* Navigation Sub-Tabs */}
+      <div className="border-b border-slate-200 dark:border-slate-800">
+        <nav className="flex space-x-6 overflow-x-auto pb-1 text-sm font-semibold">
+          <button
+            type="button"
+            onClick={() => setActiveTab('overview')}
+            className={`flex items-center gap-2 border-b-2 pb-3 transition-colors whitespace-nowrap ${
+              activeTab === 'overview'
+                ? 'border-[#2E7D32] text-[#2E7D32] dark:border-emerald-400 dark:text-emerald-400'
+                : 'border-transparent text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
+            }`}
+          >
+            <Layers className="h-4 w-4" />
+            <span>Pilot Overview & Kiosks</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('complaints')}
+            className={`flex items-center gap-2 border-b-2 pb-3 transition-colors whitespace-nowrap ${
+              activeTab === 'complaints'
+                ? 'border-[#2E7D32] text-[#2E7D32] dark:border-emerald-400 dark:text-emerald-400'
+                : 'border-transparent text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
+            }`}
+          >
+            <MessageSquare className="h-4 w-4" />
+            <span>Complaints & Tasks</span>
+            {pendingComplaints > 0 && (
+              <span className="rounded-full bg-amber-500 px-2 py-0.5 text-[10px] font-bold text-white">
+                {pendingComplaints}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('residents')}
+            className={`flex items-center gap-2 border-b-2 pb-3 transition-colors whitespace-nowrap ${
+              activeTab === 'residents'
+                ? 'border-[#2E7D32] text-[#2E7D32] dark:border-emerald-400 dark:text-emerald-400'
+                : 'border-transparent text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
+            }`}
+          >
+            <Users className="h-4 w-4" />
+            <span>Manage Residents ({totalResidents})</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('workers')}
+            className={`flex items-center gap-2 border-b-2 pb-3 transition-colors whitespace-nowrap ${
+              activeTab === 'workers'
+                ? 'border-[#2E7D32] text-[#2E7D32] dark:border-emerald-400 dark:text-emerald-400'
+                : 'border-transparent text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
+            }`}
+          >
+            <Truck className="h-4 w-4" />
+            <span>Manage Workers ({totalWorkers})</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('settings')}
+            className={`flex items-center gap-2 border-b-2 pb-3 transition-colors whitespace-nowrap ${
+              activeTab === 'settings'
+                ? 'border-[#2E7D32] text-[#2E7D32] dark:border-emerald-400 dark:text-emerald-400'
+                : 'border-transparent text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
+            }`}
+          >
+            <Settings className="h-4 w-4" />
+            <span>Data & Controls</span>
+          </button>
+        </nav>
+      </div>
+
+      {/* ===================== TAB 1: OVERVIEW & PILOT CHARTS ===================== */}
+      {activeTab === 'overview' && (
+        <div className="space-y-6">
+          {/* Pilot Target KPI Cards */}
+          <section aria-label={t.kpiSectionTitle}>
+            <h2 className="mb-3 font-display text-sm font-bold text-slate-600 dark:text-slate-300">
+              {t.kpiSectionTitle}
+            </h2>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
+              {ADMIN_KPIS.map((kpi) => (
+                <div
+                  key={kpi.id}
+                  className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900"
+                >
+                  <div>
+                    <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                      {language === 'hi' ? kpi.labelHi : kpi.labelEn}
+                    </p>
+                    <p className="font-mono-num mt-2 text-3xl font-bold text-slate-900 dark:text-white">
+                      {kpi.valueDisplay}
+                    </p>
+                  </div>
+
+                  <div className="mt-4 space-y-2">
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+                      <div
+                        className="h-full rounded-full bg-[#2E7D32]"
+                        style={{ width: `${Math.min(100, kpi.progressPct)}%` }}
+                      />
+                    </div>
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-mono-num font-semibold text-[#2E7D32] dark:text-emerald-400">
+                        {t.targetPrefix}: {kpi.targetDisplay}
+                      </span>
+                      <CheckCircle2
+                        className="h-4 w-4 text-[#2E7D32] dark:text-emerald-400"
+                        aria-label="Target met"
+                      />
+                    </div>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      {language === 'hi' ? kpi.subtextHi : kpi.subtextEn}
+                    </p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+
+          {/* 4 Charts Grid */}
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+            {/* 1. Participation Over Weeks */}
+            <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+              <div className="mb-4 flex items-center justify-between">
+                <h2 className="font-display text-base font-bold text-slate-900 dark:text-white">
+                  {t.chartParticipation}
+                </h2>
+                <span className="font-mono-num text-xs font-semibold text-[#2E7D32] dark:text-emerald-400">
+                  {t.targetPrefix}: 40%
+                </span>
+              </div>
+              <div className="h-64 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <AreaChart
+                    data={ADMIN_PARTICIPATION_SERIES}
+                    margin={{ top: 10, right: 12, left: -16, bottom: 0 }}
+                  >
+                    <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} vertical={false} />
+                    <XAxis
+                      dataKey="week"
+                      tick={{ fill: axisTickColor, fontSize: 12 }}
+                      axisLine={false}
+                      tickLine={false}
+                    />
+                    <YAxis
+                      domain={[0, 60]}
+                      tick={{ fill: axisTickColor, fontSize: 12 }}
+                      axisLine={false}
+                      tickLine={false}
+                      tickFormatter={(v) => `${v}%`}
+                    />
+                    <Tooltip
+                      contentStyle={tooltipStyle}
+                      formatter={(v) => [`${v}%`, language === 'hi' ? 'भागीदारी' : 'Participation']}
+                    />
+                    <ReferenceLine
+                      y={40}
+                      stroke="#1565C0"
+                      strokeDasharray="4 4"
+                      label={{
+                        value: '40%',
+                        position: 'insideTopRight',
+                        fill: darkMode ? '#60a5fa' : '#1565C0',
+                        fontSize: 11,
+                      }}
+                    />
+                    <Area
+                      type="monotone"
+                      dataKey="participation"
+                      stroke="#2E7D32"
+                      strokeWidth={2.5}
+                      fill="#2E7D32"
+                      fillOpacity={0.14}
+                    />
+                  </AreaChart>
+                </ResponsiveContainer>
+              </div>
+            </section>
+
+            {/* 2. Contamination Before vs After */}
+            <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+              <div className="mb-4 flex items-center justify-between">
+                <h2 className="font-display text-base font-bold text-slate-900 dark:text-white">
+                  {t.chartContamination}
+                </h2>
+                <span className="font-mono-num text-xs font-semibold text-[#1565C0] dark:text-blue-400">
+                  -54.2% avg
+                </span>
+              </div>
+              <div className="h-64 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart
+                    data={ADMIN_CONTAMINATION_SERIES}
+                    margin={{ top: 10, right: 12, left: -16, bottom: 0 }}
+                  >
+                    <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} vertical={false} />
+                    <XAxis
+                      dataKey="ward"
+                      tick={{ fill: axisTickColor, fontSize: 12 }}
+                      axisLine={false}
+                      tickLine={false}
+                    />
+                    <YAxis
+                      tick={{ fill: axisTickColor, fontSize: 12 }}
+                      axisLine={false}
+                      tickLine={false}
+                      tickFormatter={(v) => `${v}%`}
+                    />
+                    <Tooltip contentStyle={tooltipStyle} formatter={(v) => `${v}%`} />
+                    <Legend wrapperStyle={{ fontSize: '12px' }} />
+                    <Bar
+                      dataKey="before"
+                      name={language === 'hi' ? 'पहले (%)' : 'Before EcoLoop (%)'}
+                      fill={darkMode ? '#64748b' : '#94a3b8'}
+                      radius={[6, 6, 0, 0]}
+                    />
+                    <Bar
+                      dataKey="after"
+                      name={language === 'hi' ? 'अब (%)' : 'After EcoLoop (%)'}
+                      fill="#2E7D32"
+                      radius={[6, 6, 0, 0]}
+                    />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </section>
+
+            {/* 3. Landfill Diversion in kg */}
+            <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+              <div className="mb-4 flex items-center justify-between">
+                <h2 className="font-display text-base font-bold text-slate-900 dark:text-white">
+                  {t.chartDiversion}
+                </h2>
+                <span className="font-mono-num text-xs font-semibold text-slate-600 dark:text-slate-300">
+                  6,300 kg in W8
+                </span>
+              </div>
+              <div className="h-64 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart
+                    data={ADMIN_DIVERSION_SERIES}
+                    margin={{ top: 10, right: 12, left: -10, bottom: 0 }}
+                  >
+                    <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} vertical={false} />
+                    <XAxis
+                      dataKey="week"
+                      tick={{ fill: axisTickColor, fontSize: 12 }}
+                      axisLine={false}
+                      tickLine={false}
+                    />
+                    <YAxis
+                      tick={{ fill: axisTickColor, fontSize: 12 }}
+                      axisLine={false}
+                      tickLine={false}
+                    />
+                    <Tooltip contentStyle={tooltipStyle} formatter={(v) => `${v} kg`} />
+                    <Legend wrapperStyle={{ fontSize: '12px' }} />
+                    <Bar
+                      dataKey="greenKg"
+                      stackId="a"
+                      name={language === 'hi' ? 'हरा बैग (kg)' : 'Green Bio (kg)'}
+                      fill="#2E7D32"
+                    />
+                    <Bar
+                      dataKey="blueKg"
+                      stackId="a"
+                      name={language === 'hi' ? 'नीला बैग (kg)' : 'Blue Dry (kg)'}
+                      fill="#1565C0"
+                      radius={[6, 6, 0, 0]}
+                    />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </section>
+
+            {/* 4. Material Resale Revenue */}
+            <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+              <div className="mb-4 flex items-center justify-between">
+                <h2 className="font-display text-base font-bold text-slate-900 dark:text-white">
+                  {t.chartRevenue}
+                </h2>
+                <span className="font-mono-num text-xs font-semibold text-[#1565C0] dark:text-blue-400">
+                  Total: ₹1,07,300
+                </span>
+              </div>
+              <div className="h-64 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart
+                    data={ADMIN_RESALE_SERIES}
+                    margin={{ top: 10, right: 12, left: 0, bottom: 0 }}
+                  >
+                    <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} vertical={false} />
+                    <XAxis
+                      dataKey="material"
+                      tick={{ fill: axisTickColor, fontSize: 11 }}
+                      axisLine={false}
+                      tickLine={false}
+                    />
+                    <YAxis
+                      tick={{ fill: axisTickColor, fontSize: 12 }}
+                      axisLine={false}
+                      tickLine={false}
+                      tickFormatter={(v) => `₹${(v / 1000).toFixed(0)}k`}
+                    />
+                    <Tooltip
+                      contentStyle={tooltipStyle}
+                      formatter={(v) => [`₹${Number(v).toLocaleString('en-IN')}`, language === 'hi' ? 'आय' : 'Revenue']}
+                    />
+                    <Bar
+                      dataKey="revenueInr"
+                      name={language === 'hi' ? 'रीसेल आय (₹)' : 'Resale Revenue (₹)'}
+                      fill="#1565C0"
+                      radius={[6, 6, 0, 0]}
+                    />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </section>
+          </div>
+
+          {/* Kiosks Status Table */}
+          <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+            <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div>
-                <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-                  {language === 'hi' ? kpi.labelHi : kpi.labelEn}
-                </p>
-                <p className="font-mono-num mt-2 text-3xl font-bold text-slate-900 dark:text-white">
-                  {kpi.valueDisplay}
+                <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">
+                  {t.kioskTableTitle}
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Live sensor heartbeat and automated dispenser stock monitoring
                 </p>
               </div>
-
-              <div className="mt-4 space-y-2">
-                <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
-                  <div
-                    className="h-full rounded-full bg-[#2E7D32]"
-                    style={{ width: `${Math.min(100, kpi.progressPct)}%` }}
-                  />
-                </div>
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-mono-num font-semibold text-[#2E7D32] dark:text-emerald-400">
-                    {t.targetPrefix}: {kpi.targetDisplay}
-                  </span>
-                  <CheckCircle2
-                    className="h-4 w-4 text-[#2E7D32] dark:text-emerald-400"
-                    aria-label="Target met"
-                  />
-                </div>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  {language === 'hi' ? kpi.subtextHi : kpi.subtextEn}
-                </p>
+              <div className="flex items-center gap-1 rounded-xl bg-slate-100 p-1 dark:bg-slate-800">
+                {(['all', 'online', 'offline'] as const).map((status) => (
+                  <button
+                    key={status}
+                    type="button"
+                    onClick={() => setKioskFilter(status)}
+                    className={`min-h-[34px] rounded-lg px-3 py-1 text-xs font-semibold transition-colors whitespace-nowrap ${
+                      kioskFilter === status
+                        ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-white'
+                        : 'text-slate-600 hover:text-slate-900 dark:text-slate-300'
+                    }`}
+                  >
+                    {status === 'all'
+                      ? `All (${kiosks.length})`
+                      : status === 'online'
+                      ? `${t.onlineLabel} (${kiosks.filter((k) => k.online).length})`
+                      : `${t.offlineLabel} (${kiosks.filter((k) => !k.online).length})`}
+                  </button>
+                ))}
               </div>
             </div>
-          ))}
-        </div>
-      </section>
 
-      {/* 4 Charts Grid */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        {/* 1. Participation Over Weeks */}
-        <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
-          <div className="mb-4 flex items-center justify-between">
-            <h2 className="font-display text-base font-bold text-slate-900 dark:text-white">
-              {t.chartParticipation}
-            </h2>
-            <span className="font-mono-num text-xs font-semibold text-[#2E7D32] dark:text-emerald-400">
-              {t.targetPrefix}: 40%
-            </span>
-          </div>
-          <div className="h-64 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart
-                data={ADMIN_PARTICIPATION_SERIES}
-                margin={{ top: 10, right: 12, left: -16, bottom: 0 }}
-              >
-                <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} vertical={false} />
-                <XAxis
-                  dataKey="week"
-                  tick={{ fill: axisTickColor, fontSize: 12 }}
-                  axisLine={false}
-                  tickLine={false}
-                />
-                <YAxis
-                  domain={[0, 60]}
-                  tick={{ fill: axisTickColor, fontSize: 12 }}
-                  axisLine={false}
-                  tickLine={false}
-                  tickFormatter={(v) => `${v}%`}
-                />
-                <Tooltip
-                  contentStyle={tooltipStyle}
-                  formatter={(v) => [`${v}%`, language === 'hi' ? 'भागीदारी' : 'Participation']}
-                />
-                <ReferenceLine
-                  y={40}
-                  stroke="#1565C0"
-                  strokeDasharray="4 4"
-                  label={{
-                    value: '40%',
-                    position: 'insideTopRight',
-                    fill: darkMode ? '#60a5fa' : '#1565C0',
-                    fontSize: 11,
-                  }}
-                />
-                <Area
-                  type="monotone"
-                  dataKey="participation"
-                  stroke="#2E7D32"
-                  strokeWidth={2.5}
-                  fill="#2E7D32"
-                  fillOpacity={0.14}
-                />
-              </AreaChart>
-            </ResponsiveContainer>
-          </div>
-        </section>
-
-        {/* 2. Contamination Before vs After */}
-        <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
-          <div className="mb-4 flex items-center justify-between">
-            <h2 className="font-display text-base font-bold text-slate-900 dark:text-white">
-              {t.chartContamination}
-            </h2>
-            <span className="font-mono-num text-xs font-semibold text-[#1565C0] dark:text-blue-400">
-              -54.2% avg
-            </span>
-          </div>
-          <div className="h-64 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart
-                data={ADMIN_CONTAMINATION_SERIES}
-                margin={{ top: 10, right: 12, left: -16, bottom: 0 }}
-              >
-                <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} vertical={false} />
-                <XAxis
-                  dataKey="ward"
-                  tick={{ fill: axisTickColor, fontSize: 12 }}
-                  axisLine={false}
-                  tickLine={false}
-                />
-                <YAxis
-                  tick={{ fill: axisTickColor, fontSize: 12 }}
-                  axisLine={false}
-                  tickLine={false}
-                  tickFormatter={(v) => `${v}%`}
-                />
-                <Tooltip contentStyle={tooltipStyle} formatter={(v) => `${v}%`} />
-                <Legend wrapperStyle={{ fontSize: '12px' }} />
-                <Bar
-                  dataKey="before"
-                  name={language === 'hi' ? 'पहले (%)' : 'Before EcoLoop (%)'}
-                  fill={darkMode ? '#64748b' : '#94a3b8'}
-                  radius={[6, 6, 0, 0]}
-                />
-                <Bar
-                  dataKey="after"
-                  name={language === 'hi' ? 'अब (%)' : 'After EcoLoop (%)'}
-                  fill="#2E7D32"
-                  radius={[6, 6, 0, 0]}
-                />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </section>
-
-        {/* 3. Landfill Diversion in kg */}
-        <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
-          <div className="mb-4 flex items-center justify-between">
-            <h2 className="font-display text-base font-bold text-slate-900 dark:text-white">
-              {t.chartDiversion}
-            </h2>
-            <span className="font-mono-num text-xs font-semibold text-slate-600 dark:text-slate-300">
-              6,300 kg in W8
-            </span>
-          </div>
-          <div className="h-64 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart
-                data={ADMIN_DIVERSION_SERIES}
-                margin={{ top: 10, right: 12, left: -10, bottom: 0 }}
-              >
-                <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} vertical={false} />
-                <XAxis
-                  dataKey="week"
-                  tick={{ fill: axisTickColor, fontSize: 12 }}
-                  axisLine={false}
-                  tickLine={false}
-                />
-                <YAxis
-                  tick={{ fill: axisTickColor, fontSize: 12 }}
-                  axisLine={false}
-                  tickLine={false}
-                />
-                <Tooltip contentStyle={tooltipStyle} formatter={(v) => `${v} kg`} />
-                <Legend wrapperStyle={{ fontSize: '12px' }} />
-                <Bar
-                  dataKey="greenKg"
-                  stackId="a"
-                  name={language === 'hi' ? 'हरा बैग (kg)' : 'Green Bio (kg)'}
-                  fill="#2E7D32"
-                />
-                <Bar
-                  dataKey="blueKg"
-                  stackId="a"
-                  name={language === 'hi' ? 'नीला बैग (kg)' : 'Blue Dry (kg)'}
-                  fill="#1565C0"
-                  radius={[6, 6, 0, 0]}
-                />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </section>
-
-        {/* 4. Material Resale Revenue */}
-        <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
-          <div className="mb-4 flex items-center justify-between">
-            <h2 className="font-display text-base font-bold text-slate-900 dark:text-white">
-              {t.chartRevenue}
-            </h2>
-            <span className="font-mono-num text-xs font-semibold text-[#1565C0] dark:text-blue-400">
-              Total: ₹1,07,300
-            </span>
-          </div>
-          <div className="h-64 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart
-                data={ADMIN_RESALE_SERIES}
-                margin={{ top: 10, right: 12, left: 0, bottom: 0 }}
-              >
-                <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} vertical={false} />
-                <XAxis
-                  dataKey="material"
-                  tick={{ fill: axisTickColor, fontSize: 11 }}
-                  axisLine={false}
-                  tickLine={false}
-                />
-                <YAxis
-                  tick={{ fill: axisTickColor, fontSize: 12 }}
-                  axisLine={false}
-                  tickLine={false}
-                  tickFormatter={(v) => `₹${(v / 1000).toFixed(0)}k`}
-                />
-                <Tooltip
-                  contentStyle={tooltipStyle}
-                  formatter={(v) => [`₹${Number(v).toLocaleString('en-IN')}`, language === 'hi' ? 'आय' : 'Revenue']}
-                />
-                <Bar
-                  dataKey="revenueInr"
-                  name={language === 'hi' ? 'रीसेल आय (₹)' : 'Resale Revenue (₹)'}
-                  fill="#1565C0"
-                  radius={[6, 6, 0, 0]}
-                />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </section>
-      </div>
-
-      {/* Kiosk Status Table */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
-        <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">
-            {t.kioskTableTitle}
-          </h2>
-          <div className="flex items-center gap-1 rounded-xl bg-slate-100 p-1 dark:bg-slate-800">
-            {(['all', 'online', 'offline'] as const).map((status) => (
-              <button
-                key={status}
-                type="button"
-                onClick={() => setKioskFilter(status)}
-                className={`min-h-[34px] rounded-lg px-3 py-1 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
-                  kioskFilter === status
-                    ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-white'
-                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-300'
-                }`}
-              >
-                {status === 'all'
-                  ? language === 'hi'
-                    ? 'सभी (6)'
-                    : 'All (6)'
-                  : status === 'online'
-                  ? t.onlineLabel
-                  : t.offlineLabel}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[680px] text-left text-sm">
-            <thead>
-              <tr className="border-b border-slate-200 text-xs font-semibold text-slate-500 dark:border-slate-800 dark:text-slate-400">
-                <th className="py-3 pr-4">{t.colKioskId}</th>
-                <th className="px-4 py-3">{t.colLocation}</th>
-                <th className="px-4 py-3">{t.colBagStock}</th>
-                <th className="px-4 py-3">{t.colBinFill}</th>
-                <th className="py-3 pl-4 text-right">{t.colStatus}</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-              {filteredKiosks.map((kiosk) => (
-                <tr
-                  key={kiosk.id}
-                  className="transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/50"
-                >
-                  <td className="font-mono-num py-3.5 pr-4 font-bold text-slate-900 dark:text-white">
-                    {kiosk.id}
-                  </td>
-                  <td className="px-4 py-3.5">
-                    <p className="font-medium text-slate-900 dark:text-white">{kiosk.location}</p>
-                    <p className="text-xs text-slate-500 dark:text-slate-400">
-                      {kiosk.ward} · {kiosk.lastSync}
-                    </p>
-                  </td>
-                  <td className="font-mono-num px-4 py-3.5 text-xs font-semibold">
-                    <span className="text-[#2E7D32] dark:text-emerald-400">
-                      {kiosk.greenBagStock} {language === 'hi' ? 'हरा' : 'Green'}
-                    </span>
-                    <span className="mx-2 text-slate-400">·</span>
-                    <span className="text-[#1565C0] dark:text-blue-400">
-                      {kiosk.blueBagStock} {language === 'hi' ? 'नीला' : 'Blue'}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3.5">
-                    <div className="flex items-center gap-3">
-                      <div className="h-2 w-28 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
-                        <div
-                          className={`h-full rounded-full ${
-                            kiosk.binFillPct >= 85
-                              ? 'bg-amber-600'
-                              : 'bg-[#1565C0]'
-                          }`}
-                          style={{ width: `${kiosk.binFillPct}%` }}
-                        />
-                      </div>
-                      <span className="font-mono-num text-xs font-bold text-slate-700 dark:text-slate-300">
-                        {kiosk.binFillPct}%
-                      </span>
-                    </div>
-                  </td>
-                  <td className="py-3.5 pl-4 text-right">
-                    {kiosk.online ? (
-                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#2E7D32] dark:text-emerald-400">
-                        <Wifi className="h-4 w-4" />
-                        <span>{t.onlineLabel}</span>
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-red-700 dark:text-red-400">
-                        <WifiOff className="h-4 w-4" />
-                        <span>{t.offlineLabel}</span>
-                      </span>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      {/* Flagged Bags Awaiting Attendant Review */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
-        <div className="mb-4 flex items-center gap-3">
-          <ClipboardCheck className="h-5 w-5 text-amber-600 dark:text-amber-400" />
-          <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">
-            {t.flaggedTableTitle}
-          </h2>
-        </div>
-
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[760px] text-left text-sm">
-            <thead>
-              <tr className="border-b border-slate-200 text-xs font-semibold text-slate-500 dark:border-slate-800 dark:text-slate-400">
-                <th className="py-3 pr-4">ID</th>
-                <th className="px-4 py-3">{t.colResident}</th>
-                <th className="px-4 py-3">{t.colBag}</th>
-                <th className="px-4 py-3 text-right">{t.colPurity}</th>
-                <th className="px-4 py-3">{t.colReason}</th>
-                <th className="py-3 pl-4 text-right">{t.colAction}</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-              {flaggedBags.map((bag) => (
-                <tr
-                  key={bag.id}
-                  className="transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/50"
-                >
-                  <td className="py-3.5 pr-4">
-                    <p className="font-mono-num font-bold text-slate-900 dark:text-white">
-                      {bag.bagCode}
-                    </p>
-                    <p className="text-xs text-slate-500 dark:text-slate-400">
-                      {bag.kioskId} · {bag.timestamp}
-                    </p>
-                  </td>
-                  <td className="px-4 py-3.5 font-medium text-slate-900 dark:text-white">
-                    {bag.residentName}
-                  </td>
-                  <td className="px-4 py-3.5">
-                    <span
-                      className={`inline-flex items-center gap-1.5 text-xs font-semibold ${
-                        bag.bagColor === 'green'
-                          ? 'text-[#2E7D32] dark:text-emerald-400'
-                          : 'text-[#1565C0] dark:text-blue-400'
-                      }`}
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[680px] text-left text-sm">
+                <thead>
+                  <tr className="border-b border-slate-200 text-xs font-semibold text-slate-500 dark:border-slate-800 dark:text-slate-400">
+                    <th className="py-3 pr-4">{t.colKioskId}</th>
+                    <th className="px-4 py-3">{t.colLocation}</th>
+                    <th className="px-4 py-3">{t.colBagStock}</th>
+                    <th className="px-4 py-3">{t.colBinFill}</th>
+                    <th className="py-3 pl-4 text-right">{t.colStatus}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                  {filteredKiosks.map((kiosk) => (
+                    <tr
+                      key={kiosk.id}
+                      className="transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/50"
                     >
-                      <span
-                        className={`h-2.5 w-2.5 rounded-sm ${
-                          bag.bagColor === 'green' ? 'bg-[#2E7D32]' : 'bg-[#1565C0]'
-                        }`}
-                        aria-hidden="true"
-                      />
-                      <span>
-                        {bag.bagColor === 'green'
-                          ? language === 'hi'
-                            ? 'हरा'
-                            : 'Green'
-                          : language === 'hi'
-                          ? 'नीला'
-                          : 'Blue'}{' '}
-                        ({bag.weightKg} kg)
-                      </span>
-                    </span>
-                  </td>
-                  <td className="font-mono-num px-4 py-3.5 text-right font-bold text-slate-900 dark:text-white">
-                    {bag.aiPurityPct}%
-                  </td>
-                  <td className="max-w-xs px-4 py-3.5 text-slate-600 dark:text-slate-300">
-                    {language === 'hi' ? bag.reasonHi : bag.reasonEn}
-                  </td>
-                  <td className="py-3.5 pl-4 text-right">
-                    {bag.reviewStatus === 'awaiting' ? (
-                      <div className="inline-flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => handleReviewAction(bag.id, 'approved_full')}
-                          className="min-h-[36px] rounded-lg bg-[#2E7D32] px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-[#256628] whitespace-nowrap"
-                        >
-                          {t.approveFull}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleReviewAction(bag.id, 'confirmed_reduced')}
-                          className="min-h-[36px] rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-100 whitespace-nowrap dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-300"
-                        >
-                          {t.confirmReduced}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleReviewAction(bag.id, 'rejected')}
-                          className="min-h-[36px] rounded-lg border border-red-200 bg-red-50 px-2.5 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-100 whitespace-nowrap dark:border-red-900 dark:bg-red-950/50 dark:text-red-300"
-                        >
-                          {t.rejectBag}
-                        </button>
-                      </div>
-                    ) : (
-                      <span
-                        className={`inline-flex items-center gap-1.5 text-xs font-bold ${
-                          bag.reviewStatus === 'rejected'
-                            ? 'text-red-700 dark:text-red-400'
-                            : 'text-[#2E7D32] dark:text-emerald-400'
-                        }`}
-                      >
-                        {bag.reviewStatus === 'rejected' ? (
-                          <XCircle className="h-4 w-4" />
-                        ) : (
-                          <CheckCircle2 className="h-4 w-4" />
-                        )}
-                        <span>
-                          {bag.reviewStatus === 'approved_full'
-                            ? language === 'hi'
-                              ? 'पूरा भुगतान स्वीकृत'
-                              : 'Full Pay Approved'
-                            : bag.reviewStatus === 'confirmed_reduced'
-                            ? language === 'hi'
-                              ? 'आधा भुगतान स्वीकृत'
-                              : 'Half Pay Confirmed'
-                            : language === 'hi'
-                            ? 'अस्वीकृत'
-                            : 'Rejected'}
+                      <td className="font-mono-num py-3.5 pr-4 font-bold text-slate-900 dark:text-white">
+                        {kiosk.id}
+                      </td>
+                      <td className="px-4 py-3.5">
+                        <p className="font-medium text-slate-900 dark:text-white">{kiosk.location}</p>
+                        <p className="text-xs text-slate-500 dark:text-slate-400">
+                          {kiosk.ward} · {kiosk.lastSync}
+                        </p>
+                      </td>
+                      <td className="font-mono-num px-4 py-3.5 text-xs font-semibold">
+                        <span className="text-[#2E7D32] dark:text-emerald-400">
+                          {kiosk.greenBagStock} Green
                         </span>
-                      </span>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+                        <span className="mx-2 text-slate-400">·</span>
+                        <span className="text-[#1565C0] dark:text-blue-400">
+                          {kiosk.blueBagStock} Blue
+                        </span>
+                      </td>
+                      <td className="px-4 py-3.5">
+                        <div className="flex items-center gap-3">
+                          <div className="h-2 w-28 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+                            <div
+                              className={`h-full rounded-full ${
+                                kiosk.binFillPct >= 85
+                                  ? 'bg-amber-600'
+                                  : 'bg-[#1565C0]'
+                              }`}
+                              style={{ width: `${kiosk.binFillPct}%` }}
+                            />
+                          </div>
+                          <span className="font-mono-num text-xs font-bold text-slate-700 dark:text-slate-300">
+                            {kiosk.binFillPct}%
+                          </span>
+                        </div>
+                      </td>
+                      <td className="py-3.5 pl-4 text-right">
+                        {kiosk.online ? (
+                          <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#2E7D32] dark:text-emerald-400">
+                            <Wifi className="h-4 w-4" />
+                            <span>{t.onlineLabel}</span>
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-red-700 dark:text-red-400">
+                            <WifiOff className="h-4 w-4" />
+                            <span>{t.offlineLabel}</span>
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          {/* Flagged Bags Review Section */}
+          <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+            <div className="mb-4 flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <AlertTriangle className="h-5 w-5 text-amber-600 dark:text-amber-400" />
+                <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">
+                  {t.flaggedTableTitle}
+                </h2>
+              </div>
+              <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                AI Vision Anomaly Detection
+              </span>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[760px] text-left text-sm">
+                <thead>
+                  <tr className="border-b border-slate-200 text-xs font-semibold text-slate-500 dark:border-slate-800 dark:text-slate-400">
+                    <th className="py-3 pr-4">ID</th>
+                    <th className="px-4 py-3">{t.colResident}</th>
+                    <th className="px-4 py-3">{t.colBag}</th>
+                    <th className="px-4 py-3 text-right">{t.colPurity}</th>
+                    <th className="px-4 py-3">{t.colReason}</th>
+                    <th className="py-3 pl-4 text-right">{t.colAction}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                  {flaggedBags.map((bag) => (
+                    <tr
+                      key={bag.id}
+                      className="transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/50"
+                    >
+                      <td className="py-3.5 pr-4">
+                        <p className="font-mono-num font-bold text-slate-900 dark:text-white">
+                          {bag.bagCode}
+                        </p>
+                        <p className="text-xs text-slate-500 dark:text-slate-400">
+                          {bag.kioskId} · {bag.timestamp}
+                        </p>
+                      </td>
+                      <td className="px-4 py-3.5 font-medium text-slate-900 dark:text-white">
+                        {bag.residentName}
+                      </td>
+                      <td className="px-4 py-3.5">
+                        <span
+                          className={`inline-flex items-center gap-1.5 text-xs font-semibold ${
+                            bag.bagColor === 'green'
+                              ? 'text-[#2E7D32] dark:text-emerald-400'
+                              : 'text-[#1565C0] dark:text-blue-400'
+                          }`}
+                        >
+                          <span
+                            className={`h-2.5 w-2.5 rounded-sm ${
+                              bag.bagColor === 'green' ? 'bg-[#2E7D32]' : 'bg-[#1565C0]'
+                            }`}
+                            aria-hidden="true"
+                          />
+                          <span>
+                            {bag.bagColor === 'green' ? 'Green' : 'Blue'} ({bag.weightKg} kg)
+                          </span>
+                        </span>
+                      </td>
+                      <td className="font-mono-num px-4 py-3.5 text-right font-bold text-slate-900 dark:text-white">
+                        {bag.aiPurityPct}%
+                      </td>
+                      <td className="max-w-xs px-4 py-3.5 text-slate-600 dark:text-slate-300">
+                        {language === 'hi' ? bag.reasonHi : bag.reasonEn}
+                      </td>
+                      <td className="py-3.5 pl-4 text-right">
+                        {bag.reviewStatus === 'awaiting' ? (
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handleReviewFlaggedBag(bag.id, 'approved_full')}
+                              className="min-h-[36px] rounded-lg bg-[#2E7D32] px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-[#256628]"
+                            >
+                              {t.approveFull}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleReviewFlaggedBag(bag.id, 'confirmed_reduced')}
+                              className="min-h-[36px] rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-300"
+                            >
+                              {t.confirmReduced}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleReviewFlaggedBag(bag.id, 'rejected')}
+                              className="min-h-[36px] rounded-lg border border-red-200 bg-red-50 px-2.5 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-100 dark:border-red-900 dark:bg-red-950/50 dark:text-red-300"
+                            >
+                              {t.rejectBag}
+                            </button>
+                          </div>
+                        ) : (
+                          <span
+                            className={`inline-flex items-center gap-1.5 text-xs font-bold ${
+                              bag.reviewStatus === 'rejected'
+                                ? 'text-red-700 dark:text-red-400'
+                                : 'text-[#2E7D32] dark:text-emerald-400'
+                            }`}
+                          >
+                            {bag.reviewStatus === 'rejected' ? (
+                              <XCircle className="h-4 w-4" />
+                            ) : (
+                              <CheckCircle2 className="h-4 w-4" />
+                            )}
+                            <span>
+                              {bag.reviewStatus === 'approved_full'
+                                ? 'Full Pay Approved'
+                                : bag.reviewStatus === 'confirmed_reduced'
+                                ? 'Half Pay Confirmed'
+                                : 'Rejected'}
+                            </span>
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
         </div>
-      </section>
+      )}
+
+      {/* ===================== TAB 2: COMPLAINTS & TASK DISPATCH ===================== */}
+      {activeTab === 'complaints' && (
+        <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+            <div>
+              <h2 className="font-display text-xl font-bold tracking-tight text-slate-900 dark:text-white">
+                All Community Complaints & Field Tasks
+              </h2>
+              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                Track issues reported by residents, assign to field workers, and review resolution proof
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {/* Search input */}
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+                <input
+                  type="text"
+                  value={complaintSearch}
+                  onChange={(e) => setComplaintSearch(e.target.value)}
+                  placeholder="Search complaints, residents, workers..."
+                  className="rounded-xl border border-slate-300 bg-white py-2 pr-3 pl-9 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[#2E7D32] focus:outline-hidden dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                />
+              </div>
+
+              {/* Status Filter Buttons */}
+              <div className="flex items-center rounded-xl bg-slate-100 p-1 dark:bg-slate-800">
+                {(['all', 'pending', 'in_progress', 'resolved', 'rejected'] as const).map((st) => (
+                  <button
+                    key={st}
+                    type="button"
+                    onClick={() => setComplaintStatusFilter(st)}
+                    className={`rounded-lg px-2.5 py-1 text-xs font-bold capitalize transition-colors ${
+                      complaintStatusFilter === st
+                        ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-white'
+                        : 'text-slate-600 hover:text-slate-900 dark:text-slate-300'
+                    }`}
+                  >
+                    {st === 'all' ? 'All' : st.replace('_', ' ')}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Complaints Table */}
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[850px] text-left text-sm">
+              <thead>
+                <tr className="border-b border-slate-200 text-xs font-semibold text-slate-500 dark:border-slate-800 dark:text-slate-400">
+                  <th className="py-3 pr-4">ID & Date</th>
+                  <th className="px-4 py-3">Resident & Location</th>
+                  <th className="px-4 py-3">Issue Category</th>
+                  <th className="px-4 py-3">Priority</th>
+                  <th className="px-4 py-3">Assigned Worker</th>
+                  <th className="px-4 py-3">Status</th>
+                  <th className="py-3 pl-4 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                {filteredComplaints.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="py-8 text-center text-sm text-slate-500">
+                      No complaints match the current filter or search criteria.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredComplaints.map((c) => (
+                    <tr
+                      key={c.id}
+                      className="transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/50"
+                    >
+                      <td className="py-3.5 pr-4">
+                        <p className="font-mono-num font-bold text-slate-900 dark:text-white">
+                          {c.id}
+                        </p>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                          {new Date(c.createdAt).toLocaleDateString()}
+                        </p>
+                      </td>
+                      <td className="px-4 py-3.5">
+                        <p className="font-semibold text-slate-900 dark:text-white">
+                          {c.residentName}
+                        </p>
+                        <p className="text-xs text-slate-500 dark:text-slate-400">
+                          {c.residentAddress}
+                        </p>
+                      </td>
+                      <td className="px-4 py-3.5">
+                        <span className="font-medium text-slate-800 dark:text-slate-200">
+                          {c.category}
+                        </span>
+                        <p className="truncate text-xs text-slate-500 max-w-xs dark:text-slate-400">
+                          {c.title}
+                        </p>
+                      </td>
+                      <td className="px-4 py-3.5">
+                        <span
+                          className={`rounded-md border px-2 py-0.5 text-[11px] font-bold uppercase tracking-wider ${priorityBadge(
+                            c.priority
+                          )}`}
+                        >
+                          {c.priority}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3.5">
+                        {c.assignedWorkerName ? (
+                          <div>
+                            <p className="font-semibold text-slate-900 dark:text-white">
+                              {c.assignedWorkerName}
+                            </p>
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                              {c.assignedWorkerId}
+                            </p>
+                          </div>
+                        ) : (
+                          <span className="text-xs italic text-amber-600 dark:text-amber-400 font-semibold">
+                            Unassigned
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3.5">{statusBadge(c.status)}</td>
+                      <td className="py-3.5 pl-4 text-right">
+                        <div className="flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => handleOpenAssignModal(c)}
+                            className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 shadow-2xs hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                          >
+                            {c.assignedWorkerId ? 'Reassign' : 'Assign'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDetailComplaint(c)}
+                            className="rounded-lg bg-[#2E7D32] px-2.5 py-1.5 text-xs font-bold text-white hover:bg-emerald-800"
+                          >
+                            Details
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
+      {/* ===================== TAB 3: MANAGE RESIDENTS ===================== */}
+      {activeTab === 'residents' && (
+        <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2 className="font-display text-xl font-bold tracking-tight text-slate-900 dark:text-white">
+                Registered Residents ({residents.length})
+              </h2>
+              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                Community households enrolled in the circular segregation incentive program
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowAddResidentModal(true)}
+              className="inline-flex items-center gap-2 rounded-xl bg-[#2E7D32] px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-emerald-800"
+            >
+              <UserPlus className="h-4 w-4" />
+              <span>Enroll New Resident</span>
+            </button>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[750px] text-left text-sm">
+              <thead>
+                <tr className="border-b border-slate-200 text-xs font-semibold text-slate-500 dark:border-slate-800 dark:text-slate-400">
+                  <th className="py-3 pr-4">Resident ID & Name</th>
+                  <th className="px-4 py-3">Ward & Address</th>
+                  <th className="px-4 py-3">Contact</th>
+                  <th className="px-4 py-3 text-right">Deposits</th>
+                  <th className="px-4 py-3 text-right">Clean Streak</th>
+                  <th className="px-4 py-3 text-right">Wallet Balance</th>
+                  <th className="py-3 pl-4 text-right">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                {residents.map((r) => (
+                  <tr
+                    key={r.id}
+                    className="transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/50"
+                  >
+                    <td className="py-3.5 pr-4">
+                      <p className="font-bold text-slate-900 dark:text-white">{r.name}</p>
+                      <p className="font-mono text-xs text-slate-500 dark:text-slate-400">
+                        {r.id} · user: <span className="font-semibold">{r.username}</span>
+                      </p>
+                    </td>
+                    <td className="px-4 py-3.5">
+                      <p className="font-medium text-slate-900 dark:text-white">{r.ward}</p>
+                      <p className="text-xs text-slate-500 dark:text-slate-400">{r.address}</p>
+                    </td>
+                    <td className="px-4 py-3.5 text-xs text-slate-600 dark:text-slate-300">
+                      <div>{r.phone}</div>
+                      <div className="text-slate-400">{r.email}</div>
+                    </td>
+                    <td className="font-mono-num px-4 py-3.5 text-right font-bold text-slate-900 dark:text-white">
+                      {r.totalDeposits}
+                    </td>
+                    <td className="font-mono-num px-4 py-3.5 text-right font-bold text-[#2E7D32] dark:text-emerald-400">
+                      {r.cleanStreak} bags
+                    </td>
+                    <td className="font-mono-num px-4 py-3.5 text-right font-bold text-slate-900 dark:text-white">
+                      ₹{r.walletBalance.toFixed(2)}
+                    </td>
+                    <td className="py-3.5 pl-4 text-right">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-bold text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
+                        <CheckCircle2 className="h-3 w-3" />
+                        <span>Active</span>
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
+      {/* ===================== TAB 4: MANAGE WORKERS ===================== */}
+      {activeTab === 'workers' && (
+        <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2 className="font-display text-xl font-bold tracking-tight text-slate-900 dark:text-white">
+                Informal Waste Workers & Field Partners ({workers.length})
+              </h2>
+              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                Collection partners, kiosk attendants, and recycling material handlers
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowAddWorkerModal(true)}
+              className="inline-flex items-center gap-2 rounded-xl bg-[#2E7D32] px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-emerald-800"
+            >
+              <UserPlus className="h-4 w-4" />
+              <span>Register New Field Worker</span>
+            </button>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[750px] text-left text-sm">
+              <thead>
+                <tr className="border-b border-slate-200 text-xs font-semibold text-slate-500 dark:border-slate-800 dark:text-slate-400">
+                  <th className="py-3 pr-4">Worker ID & Name</th>
+                  <th className="px-4 py-3">Role & Zone</th>
+                  <th className="px-4 py-3">Contact</th>
+                  <th className="px-4 py-3 text-right">Active Tasks</th>
+                  <th className="px-4 py-3 text-right">Completed Tasks</th>
+                  <th className="px-4 py-3 text-right">Rating</th>
+                  <th className="py-3 pl-4 text-right">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                {workers.map((w) => (
+                  <tr
+                    key={w.id}
+                    className="transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/50"
+                  >
+                    <td className="py-3.5 pr-4">
+                      <p className="font-bold text-slate-900 dark:text-white">{w.name}</p>
+                      <p className="font-mono text-xs text-slate-500 dark:text-slate-400">
+                        {w.id} · user: <span className="font-semibold">{w.username}</span>
+                      </p>
+                    </td>
+                    <td className="px-4 py-3.5">
+                      <span className="inline-flex items-center gap-1.5 rounded-md border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs font-bold text-amber-800 dark:border-amber-900 dark:bg-amber-950/60 dark:text-amber-300">
+                        {w.role}
+                      </span>
+                      <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{w.zone}</p>
+                    </td>
+                    <td className="px-4 py-3.5 text-xs text-slate-600 dark:text-slate-300">
+                      <div>{w.phone}</div>
+                      <div className="text-slate-400">{w.email}</div>
+                    </td>
+                    <td className="font-mono-num px-4 py-3.5 text-right font-bold text-amber-600 dark:text-amber-400">
+                      {w.assignedTasksCount}
+                    </td>
+                    <td className="font-mono-num px-4 py-3.5 text-right font-bold text-[#2E7D32] dark:text-emerald-400">
+                      {w.completedTasksCount}
+                    </td>
+                    <td className="font-mono-num px-4 py-3.5 text-right font-bold text-slate-900 dark:text-white">
+                      ★ {w.rating.toFixed(1)}
+                    </td>
+                    <td className="py-3.5 pl-4 text-right">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-bold text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
+                        <CheckCircle2 className="h-3 w-3" />
+                        <span>Active</span>
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
+      {/* ===================== TAB 5: DATA & SYSTEM SETTINGS ===================== */}
+      {activeTab === 'settings' && (
+        <section className="space-y-6">
+          <div className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+            <h2 className="font-display text-xl font-bold tracking-tight text-slate-900 dark:text-white">
+              Website Data Management & Pilot Configuration
+            </h2>
+            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+              Manage local database persistence, restore mock demo seeds, and configure ward rules
+            </p>
+
+            <div className="mt-6 grid grid-cols-1 gap-6 md:grid-cols-2">
+              {/* Reset Data Card */}
+              <div className="rounded-xl border border-rose-200 bg-rose-50/40 p-5 dark:border-rose-950 dark:bg-rose-950/20">
+                <div className="flex items-center gap-3">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-rose-100 text-rose-700 dark:bg-rose-900 dark:text-rose-200">
+                    <RefreshCw className="h-5 w-5" />
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                      Reset Demo Data
+                    </h3>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      Restore default demo complaints, residents, and tasks
+                    </p>
+                  </div>
+                </div>
+                <p className="mt-3 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+                  Resets complaints, new registrations, and status updates back to original pilot benchmark data.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    store.resetToDefaults();
+                    showToast('Store reset to clean default demonstration data');
+                  }}
+                  className="mt-4 inline-flex items-center gap-2 rounded-lg bg-rose-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-rose-700"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>Reset All Local Storage Data</span>
+                </button>
+              </div>
+
+              {/* Pilot Policy Card */}
+              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-5 dark:border-slate-800 dark:bg-slate-800/40">
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                  Pilot Payout Policies
+                </h3>
+                <div className="mt-3 space-y-2 text-xs text-slate-600 dark:text-slate-300">
+                  <div className="flex justify-between">
+                    <span>Dry Waste (Blue Bag) Rate:</span>
+                    <span className="font-mono font-bold text-slate-900 dark:text-white">₹12.00 / kg</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span>Wet Waste (Green Bag) Rate:</span>
+                    <span className="font-mono font-bold text-slate-900 dark:text-white">₹3.00 / kg</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span>Worker Doorstep Commission:</span>
+                    <span className="font-mono font-bold text-slate-900 dark:text-white">₹3.50 dry / ₹1.50 wet</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span>Minimum Purity for Full Pay:</span>
+                    <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">90%</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* ===================== ASSIGN COMPLAINT MODAL ===================== */}
+      {assignModalComplaint && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-slate-900">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3 dark:border-slate-800">
+              <div>
+                <h3 className="font-display text-lg font-bold text-slate-900 dark:text-white">
+                  Assign Complaint to Worker
+                </h3>
+                <p className="font-mono text-xs text-slate-500 dark:text-slate-400">
+                  {assignModalComplaint.id} · {assignModalComplaint.category}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAssignModalComplaint(null)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-800"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleConfirmAssignment} className="mt-4 space-y-4">
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
+                  Select Field Worker
+                </label>
+                <select
+                  value={selectedWorkerId}
+                  onChange={(e) => setSelectedWorkerId(e.target.value)}
+                  className="mt-1 block w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#2E7D32] focus:outline-hidden dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                >
+                  {workers.map((w) => (
+                    <option key={w.id} value={w.id}>
+                      {w.name} ({w.id}) — {w.role} · {w.zone}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
+                  Priority Level
+                </label>
+                <select
+                  value={assignPriority}
+                  onChange={(e) => setAssignPriority(e.target.value as ComplaintPriority)}
+                  className="mt-1 block w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#2E7D32] focus:outline-hidden dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                >
+                  <option value="low">Low</option>
+                  <option value="medium">Medium</option>
+                  <option value="high">High</option>
+                  <option value="urgent">Urgent</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
+                  Instructions / Dispatch Notes
+                </label>
+                <textarea
+                  rows={3}
+                  value={assignNotes}
+                  onChange={(e) => setAssignNotes(e.target.value)}
+                  placeholder="E.g., Please visit location between 11 AM - 1 PM with replacement bags..."
+                  className="mt-1 block w-full rounded-xl border border-slate-300 bg-white p-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#2E7D32] focus:outline-hidden dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setAssignModalComplaint(null)}
+                  className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="rounded-xl bg-[#2E7D32] px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-emerald-800"
+                >
+                  Confirm & Dispatch Worker
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ===================== COMPLAINT DETAIL & AUDIT MODAL ===================== */}
+      {detailComplaint && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
+          <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-slate-900">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3 dark:border-slate-800">
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="font-mono text-sm font-bold text-slate-900 dark:text-white">
+                    {detailComplaint.id}
+                  </span>
+                  {statusBadge(detailComplaint.status)}
+                </div>
+                <h3 className="mt-1 font-display text-base font-bold text-slate-900 dark:text-white">
+                  {detailComplaint.title}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDetailComplaint(null)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-800"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="mt-4 space-y-4">
+              <div className="grid grid-cols-2 gap-4 rounded-xl bg-slate-50 p-4 text-xs dark:bg-slate-800/50">
+                <div>
+                  <span className="text-slate-500">Resident:</span>
+                  <p className="font-semibold text-slate-900 dark:text-white">
+                    {detailComplaint.residentName} ({detailComplaint.residentId})
+                  </p>
+                  <p className="text-slate-500">{detailComplaint.residentPhone}</p>
+                </div>
+                <div>
+                  <span className="text-slate-500">Location:</span>
+                  <p className="font-semibold text-slate-900 dark:text-white">
+                    {detailComplaint.ward}
+                  </p>
+                  <p className="text-slate-500">{detailComplaint.residentAddress}</p>
+                </div>
+              </div>
+
+              <div>
+                <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                  Description
+                </span>
+                <p className="mt-1 text-sm text-slate-700 dark:text-slate-300">
+                  {detailComplaint.description}
+                </p>
+              </div>
+
+              {/* Photo Proof if Available */}
+              {detailComplaint.completionProofPhoto && (
+                <div>
+                  <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                    Completion Proof Photo
+                  </span>
+                  <div className="mt-2 overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800">
+                    <img
+                      src={detailComplaint.completionProofPhoto}
+                      alt="Completion Proof"
+                      className="h-44 w-full object-cover"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {/* Timeline Updates */}
+              <div>
+                <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                  Activity Timeline ({detailComplaint.updates.length} updates)
+                </span>
+                <div className="mt-2 space-y-2 border-l-2 border-slate-200 pl-4 dark:border-slate-800">
+                  {detailComplaint.updates.map((upd) => (
+                    <div key={upd.id} className="text-xs">
+                      <div className="flex items-center gap-2">
+                        <span className="font-bold text-slate-900 dark:text-white">
+                          {upd.authorName} ({upd.authorRole})
+                        </span>
+                        <span className="text-[11px] text-slate-400">
+                          {new Date(upd.timestamp).toLocaleTimeString([], {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 text-slate-600 dark:text-slate-300">{upd.message}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Add Admin Note Form */}
+              <form onSubmit={handleAddComment} className="pt-2">
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={addCommentText}
+                    onChange={(e) => setAddCommentText(e.target.value)}
+                    placeholder="Add an administrator note or update..."
+                    className="flex-1 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-[#2E7D32] focus:outline-hidden dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                  />
+                  <button
+                    type="submit"
+                    className="rounded-xl bg-[#2E7D32] px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-800"
+                  >
+                    Post Note
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ===================== ADD NEW RESIDENT MODAL ===================== */}
+      {showAddResidentModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-slate-900">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3 dark:border-slate-800">
+              <h3 className="font-display text-lg font-bold text-slate-900 dark:text-white">
+                Enroll New Resident Household
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowAddResidentModal(false)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-800"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleCreateResident} className="mt-4 space-y-3">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
+                  Full Name *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={newResidentForm.name}
+                  onChange={(e) => setNewResidentForm({ ...newResidentForm, name: e.target.value })}
+                  placeholder="e.g. Sumanth Rao"
+                  className="mt-1 block w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#2E7D32] focus:outline-hidden dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
+                  Login Username *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={newResidentForm.username}
+                  onChange={(e) =>
+                    setNewResidentForm({ ...newResidentForm, username: e.target.value })
+                  }
+                  placeholder="e.g. sumanth"
+                  className="mt-1 block w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#2E7D32] focus:outline-hidden dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
+                  Phone Number *
+                </label>
+                <input
+                  type="tel"
+                  required
+                  value={newResidentForm.phone}
+                  onChange={(e) => setNewResidentForm({ ...newResidentForm, phone: e.target.value })}
+                  placeholder="+91 98450 00000"
+                  className="mt-1 block w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#2E7D32] focus:outline-hidden dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
+                  Address / Flat Details *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={newResidentForm.address}
+                  onChange={(e) =>
+                    setNewResidentForm({ ...newResidentForm, address: e.target.value })
+                  }
+                  placeholder="Flat 101, Green View, 8th Main"
+                  className="mt-1 block w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#2E7D32] focus:outline-hidden dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-3">
+                <button
+                  type="button"
+                  onClick={() => setShowAddResidentModal(false)}
+                  className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="rounded-xl bg-[#2E7D32] px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-emerald-800"
+                >
+                  Register Resident
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ===================== ADD NEW WORKER MODAL ===================== */}
+      {showAddWorkerModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-slate-900">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3 dark:border-slate-800">
+              <h3 className="font-display text-lg font-bold text-slate-900 dark:text-white">
+                Register New Field Worker
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowAddWorkerModal(false)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-800"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleCreateWorker} className="mt-4 space-y-3">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
+                  Full Name *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={newWorkerForm.name}
+                  onChange={(e) => setNewWorkerForm({ ...newWorkerForm, name: e.target.value })}
+                  placeholder="e.g. Suresh Gowda"
+                  className="mt-1 block w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#2E7D32] focus:outline-hidden dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
+                  Login Username *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={newWorkerForm.username}
+                  onChange={(e) =>
+                    setNewWorkerForm({ ...newWorkerForm, username: e.target.value })
+                  }
+                  placeholder="e.g. sureshg"
+                  className="mt-1 block w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#2E7D32] focus:outline-hidden dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
+                  Phone Number *
+                </label>
+                <input
+                  type="tel"
+                  required
+                  value={newWorkerForm.phone}
+                  onChange={(e) => setNewWorkerForm({ ...newWorkerForm, phone: e.target.value })}
+                  placeholder="+91 98450 11111"
+                  className="mt-1 block w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#2E7D32] focus:outline-hidden dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
+                  Worker Role *
+                </label>
+                <select
+                  value={newWorkerForm.role}
+                  onChange={(e) =>
+                    setNewWorkerForm({ ...newWorkerForm, role: e.target.value as WorkerRoleType })
+                  }
+                  className="mt-1 block w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#2E7D32] focus:outline-hidden dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                >
+                  <option value="Collection Partner">Collection Partner</option>
+                  <option value="Kiosk Attendant">Kiosk Attendant</option>
+                  <option value="Material Handler">Material Handler</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
+                  Operational Zone *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={newWorkerForm.zone}
+                  onChange={(e) => setNewWorkerForm({ ...newWorkerForm, zone: e.target.value })}
+                  placeholder="Indiranagar Zone (Ward 14)"
+                  className="mt-1 block w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#2E7D32] focus:outline-hidden dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-3">
+                <button
+                  type="button"
+                  onClick={() => setShowAddWorkerModal(false)}
+                  className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="rounded-xl bg-[#2E7D32] px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-emerald-800"
+                >
+                  Register Worker
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

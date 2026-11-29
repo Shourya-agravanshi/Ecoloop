@@ -1,13 +1,28 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
+  AlertCircle,
+  AlertTriangle,
   BadgeCheck,
+  Camera,
   CheckCircle2,
   Clock,
+  FileCheck,
+  FileText,
+  Flame,
+  Image,
   IndianRupee,
   MapPin,
+  MessageSquare,
+  Package,
   PackageCheck,
+  Phone,
+  Shield,
+  Star,
   Truck,
+  Upload,
+  User,
   UserCheck,
+  X,
 } from 'lucide-react';
 import {
   Bar,
@@ -19,389 +34,870 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { WORKER_INITIAL_PICKUPS, WORKER_WEEKLY_STATS } from '../data/mockData';
+import { WORKER_WEEKLY_STATS } from '../data/mockData';
 import { TRANSLATIONS } from '../i18n';
-import type { Language, PickupStatus, PickupTask, WorkerRoleType } from '../types';
+import { authService } from '../services/auth';
+import { store } from '../services/store';
+import type {
+  Complaint,
+  ComplaintStatus,
+  Language,
+  PickupStatus,
+  PickupTask,
+  WorkerProfile,
+  WorkerRoleType,
+} from '../types';
 
 interface WorkerDashboardProps {
   language: Language;
   darkMode: boolean;
+  activeSubTab?: 'tasks' | 'pickups' | 'earnings' | 'profile';
+  onSubTabChange?: (tab: 'tasks' | 'pickups' | 'earnings' | 'profile') => void;
 }
 
-export const WorkerDashboard: React.FC<WorkerDashboardProps> = ({ language, darkMode }) => {
+export const WorkerDashboard: React.FC<WorkerDashboardProps> = ({
+  language,
+  darkMode,
+  activeSubTab: externalSubTab,
+  onSubTabChange,
+}) => {
   const t = TRANSLATIONS[language];
-  const [workerRole, setWorkerRole] = useState<WorkerRoleType>('Kiosk Attendant');
-  const [pickups, setPickups] = useState<PickupTask[]>(WORKER_INITIAL_PICKUPS);
-  const [weeklyCommission, setWeeklyCommission] = useState<number>(2140);
+  const currentUser = authService.getCurrentUser();
+  const workerId = currentUser?.id || 'EL-W-108';
 
-  const workerRoles: {
-    id: WorkerRoleType;
-    labelEn: string;
-    labelHi: string;
-  }[] = [
-    { id: 'Collection Partner', labelEn: 'Collection Partner', labelHi: 'संग्रह साथी' },
-    { id: 'Kiosk Attendant', labelEn: 'Kiosk Attendant', labelHi: 'कियोस्क सहायक' },
-    { id: 'Material Handler', labelEn: 'Material Handler', labelHi: 'सामग्री प्रबंधक' },
-  ];
+  const [internalTab, setInternalTab] = useState<'tasks' | 'pickups' | 'earnings' | 'profile'>('tasks');
+  const activeTab = externalSubTab || internalTab;
+
+  const setActiveTab = (tab: 'tasks' | 'pickups' | 'earnings' | 'profile') => {
+    setInternalTab(tab);
+    if (onSubTabChange) onSubTabChange(tab);
+  };
+
+  // State from store
+  const [workerProfile, setWorkerProfile] = useState<WorkerProfile | undefined>(
+    store.getWorkerById(workerId) || store.getWorkers()[0]
+  );
+  const [assignedComplaints, setAssignedComplaints] = useState<Complaint[]>(
+    store.getComplaintsForWorker(workerId)
+  );
+  const [pickups, setPickups] = useState<PickupTask[]>(store.getPickups());
+  const [weeklyCommission, setWeeklyCommission] = useState<number>(2140);
+  const [taskFilter, setTaskFilter] = useState<'all' | 'pending' | 'in_progress' | 'resolved'>('all');
+
+  // Update Status Modal
+  const [selectedTask, setSelectedTask] = useState<Complaint | null>(null);
+  const [newStatus, setNewStatus] = useState<ComplaintStatus>('in_progress');
+  const [workerNote, setWorkerNote] = useState('');
+  const [proofPhotoData, setProofPhotoData] = useState<string | null>(null);
+
+  // Toast feedback
+  const [feedbackToast, setFeedbackToast] = useState<string | null>(null);
+  const showToast = (msg: string) => {
+    setFeedbackToast(msg);
+    setTimeout(() => setFeedbackToast(null), 3500);
+  };
+
+  useEffect(() => {
+    const unsubscribe = store.subscribe(() => {
+      setWorkerProfile(store.getWorkerById(workerId) || store.getWorkers()[0]);
+      setAssignedComplaints(store.getComplaintsForWorker(workerId));
+      setPickups(store.getPickups());
+    });
+    return unsubscribe;
+  }, [workerId]);
 
   const handleAdvancePickup = (taskId: string) => {
-    setPickups((prev) =>
-      prev.map((task) => {
-        if (task.id !== taskId) return task;
-        if (task.status === 'pending') {
-          return { ...task, status: 'collected' };
-        }
-        if (task.status === 'collected') {
-          setWeeklyCommission((c) => Number((c + task.commissionInr).toFixed(2)));
-          return { ...task, status: 'deposited' };
-        }
-        return task;
-      })
-    );
+    const task = pickups.find((p) => p.id === taskId);
+    if (!task) return;
+
+    if (task.status === 'pending') {
+      store.updatePickupStatus(taskId, 'collected');
+      showToast(language === 'hi' ? 'बैग एकत्रित किए गए' : 'Doorstep bags collected');
+    } else if (task.status === 'collected') {
+      store.updatePickupStatus(taskId, 'deposited');
+      setWeeklyCommission((c) => Number((c + task.commissionInr).toFixed(2)));
+      showToast(
+        language === 'hi'
+          ? `कियोस्क में जमा! +₹${task.commissionInr.toFixed(0)} कमीशन क्रेडिट हुआ`
+          : `Deposited at kiosk! +₹${task.commissionInr.toFixed(0)} instant commission credited`
+      );
+    }
   };
 
-  const statusMeta = (status: PickupStatus) => {
-    if (status === 'deposited') {
-      return {
-        label: t.statusDeposited,
-        icon: <CheckCircle2 className="h-4 w-4 text-[#2E7D32] dark:text-emerald-400" />,
-        textClass: 'text-[#2E7D32] dark:text-emerald-400',
-      };
-    }
-    if (status === 'collected') {
-      return {
-        label: t.statusCollected,
-        icon: <Truck className="h-4 w-4 text-[#1565C0] dark:text-blue-400" />,
-        textClass: 'text-[#1565C0] dark:text-blue-400',
-      };
-    }
-    return {
-      label: t.statusPending,
-      icon: <Clock className="h-4 w-4 text-amber-600 dark:text-amber-400" />,
-      textClass: 'text-amber-700 dark:text-amber-400',
-    };
+  const handleOpenTaskUpdate = (task: Complaint) => {
+    setSelectedTask(task);
+    setNewStatus(task.status);
+    setWorkerNote(task.workerNotes || '');
+    setProofPhotoData(task.completionProofPhoto || null);
   };
+
+  const handleSaveTaskUpdate = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedTask) return;
+
+    store.updateComplaintStatus(
+      selectedTask.id,
+      newStatus,
+      workerNote.trim() || undefined,
+      proofPhotoData || undefined,
+      'worker',
+      workerProfile?.name || 'Ramesh Kumar (Field Worker)'
+    );
+
+    showToast(
+      language === 'hi'
+        ? `कार्य स्थिति अपडेट की गई: ${newStatus.replace('_', ' ')}`
+        : `Task ${selectedTask.id} updated to ${newStatus.replace('_', ' ')}`
+    );
+
+    setSelectedTask(null);
+  };
+
+  // Image Upload Simulation / Handling
+  const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        setProofPhotoData(reader.result as string);
+      };
+      reader.readAsDataURL(file);
+    }
+  };
+
+  const handleUsePresetProof = () => {
+    // Generate an illustrative completion proof SVG badge
+    const svgProof = `data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="400" height="240" viewBox="0 0 400 240"><rect width="400" height="240" fill="%232e7d32"/><circle cx="200" cy="90" r="40" fill="%234caf50"/><path d="M185 90l10 10 20-20" stroke="white" stroke-width="6" fill="none" stroke-linecap="round"/><text x="200" y="160" font-family="sans-serif" font-size="16" fill="white" text-anchor="middle" font-weight="bold">Service Verified OK</text><text x="200" y="190" font-family="sans-serif" font-size="12" fill="%23c8e6c9" text-anchor="middle">Field Partner: ${workerProfile?.name || 'Ramesh Kumar'} · ${new Date().toLocaleDateString()}</text></svg>`;
+    setProofPhotoData(svgProof);
+  };
+
+  // Metrics
+  const pendingTasksCount = assignedComplaints.filter((c) => c.status === 'pending').length;
+  const inProgressTasksCount = assignedComplaints.filter((c) => c.status === 'in_progress').length;
+  const completedTasksCount = assignedComplaints.filter((c) => c.status === 'resolved').length;
+
+  const filteredTasks = assignedComplaints.filter((c) => {
+    if (taskFilter === 'all') return true;
+    return c.status === taskFilter;
+  });
 
   const gridStroke = darkMode ? '#1e293b' : '#e2e8f0';
   const axisTickColor = darkMode ? '#94a3b8' : '#64748b';
 
-  const completedCount = pickups.filter((p) => p.status === 'deposited').length;
-  const totalKgToday = pickups.reduce((sum, p) => sum + p.estWeightKg, 0);
-
   return (
     <div className="space-y-6">
-      {/* Header + Interactive Role Badge Selector */}
+      {/* Toast Alert */}
+      {feedbackToast && (
+        <div className="fixed bottom-6 right-6 z-50 flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-3 text-sm font-semibold text-white shadow-2xl transition-all dark:bg-white dark:text-slate-900">
+          <CheckCircle2 className="h-4 w-4 text-emerald-400 dark:text-emerald-600" />
+          <span>{feedbackToast}</span>
+        </div>
+      )}
+
+      {/* Header + Worker Role Banner */}
       <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
         <div>
-          <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl dark:text-white">
-            {t.workerWelcome}
+          <div className="flex items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 rounded-md border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-bold text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/70 dark:text-emerald-300">
+              <Truck className="h-3.5 w-3.5" />
+              <span>Field Worker Workspace</span>
+            </span>
+            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+              ID: {workerProfile?.id || 'EL-W-108'}
+            </span>
+          </div>
+          <h1 className="mt-1 font-display text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl dark:text-white">
+            {language === 'hi' ? `नमस्ते, ${workerProfile?.name}` : `Namaste, ${workerProfile?.name}`}
           </h1>
           <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-            {t.workerSub}
+            {workerProfile?.role} · {workerProfile?.zone}
           </p>
         </div>
 
-        {/* Role Badge Switcher */}
-        <div className="flex flex-col gap-1.5">
-          <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-            {t.workerRoleTitle}
-          </span>
-          <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-200 bg-white p-1 dark:border-slate-800 dark:bg-slate-900">
-            {workerRoles.map((role) => {
-              const active = workerRole === role.id;
-              return (
-                <button
-                  key={role.id}
-                  type="button"
-                  onClick={() => setWorkerRole(role.id)}
-                  className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
-                    active
-                      ? 'bg-[#1565C0] text-white'
-                      : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
-                  }`}
-                >
-                  <BadgeCheck className="h-3.5 w-3.5" />
-                  <span>{language === 'hi' ? role.labelHi : role.labelEn}</span>
-                </button>
-              );
-            })}
+        {/* Rating and Commission Quick Pill */}
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2 text-xs font-bold text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-300">
+            <Star className="h-4 w-4 fill-amber-500 text-amber-500" />
+            <span>Rating: {workerProfile?.rating.toFixed(1)} / 5.0</span>
+          </div>
+          <div className="flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-bold text-emerald-900 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300">
+            <IndianRupee className="h-4 w-4 text-[#2E7D32]" />
+            <span>Week Payout: ₹{weeklyCommission}</span>
           </div>
         </div>
       </div>
 
-      {/* Earnings & Stipend Cards */}
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        {/* Per-kg Instant Commission Card */}
-        <section
-          className={`flex flex-col justify-between rounded-2xl bg-[#1565C0] p-6 text-white ${
-            workerRole === 'Kiosk Attendant' ? 'lg:col-span-7' : 'lg:col-span-8'
-          }`}
+      {/* 4 Quick Stat Summary Cards */}
+      <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+        <div
+          onClick={() => {
+            setTaskFilter('all');
+            setActiveTab('tasks');
+          }}
+          className="cursor-pointer rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs transition-all hover:border-[#2E7D32] hover:shadow-md dark:border-slate-800 dark:bg-slate-900"
         >
-          <div className="flex items-start justify-between gap-4">
-            <div>
-              <p className="text-sm font-semibold text-blue-100">{t.workerEarningsTitle}</p>
-              <p className="font-mono-num mt-2 text-4xl font-bold tracking-tight">
-                ₹{weeklyCommission.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-              </p>
-              <p className="mt-1 text-xs font-medium text-blue-100">
-                {t.workerThisWeek} · {t.workerPerKgHint}
-              </p>
-            </div>
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white/15">
-              <IndianRupee className="h-6 w-6" />
-            </div>
+          <div className="flex items-center justify-between text-slate-500 dark:text-slate-400">
+            <span className="text-xs font-semibold">Assigned Tasks</span>
+            <Package className="h-4 w-4 text-indigo-600" />
           </div>
-
-          <div className="mt-6 grid grid-cols-2 gap-4 border-t border-white/20 pt-4 sm:grid-cols-3">
-            <div>
-              <p className="text-xs text-blue-100">
-                {language === 'hi' ? 'सक्रिय भूमिका' : 'Verified Role'}
-              </p>
-              <p className="mt-0.5 text-sm font-bold">
-                {language === 'hi'
-                  ? workerRoles.find((r) => r.id === workerRole)?.labelHi
-                  : workerRole}
-              </p>
-            </div>
-            <div>
-              <p className="text-xs text-blue-100">
-                {language === 'hi' ? 'आज का लक्ष्य' : "Today's Route"}
-              </p>
-              <p className="font-mono-num mt-0.5 text-sm font-bold">
-                {completedCount}/{pickups.length} {language === 'hi' ? 'पूर्ण' : 'deposited'}
-              </p>
-            </div>
-            <div>
-              <p className="text-xs text-blue-100">
-                {language === 'hi' ? 'अनुमानित वजन' : 'Route Load'}
-              </p>
-              <p className="font-mono-num mt-0.5 text-sm font-bold">
-                {totalKgToday.toFixed(1)} kg
-              </p>
-            </div>
+          <div className="mt-2 font-mono-num text-2xl font-extrabold text-slate-900 dark:text-white">
+            {assignedComplaints.length}
           </div>
-        </section>
+          <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+            Community requests
+          </p>
+        </div>
 
-        {/* Stipend / Role Summary Card */}
-        <section
-          className={`flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900 ${
-            workerRole === 'Kiosk Attendant' ? 'lg:col-span-5' : 'lg:col-span-4'
-          }`}
+        <div
+          onClick={() => {
+            setTaskFilter('pending');
+            setActiveTab('tasks');
+          }}
+          className="cursor-pointer rounded-2xl border border-amber-200 bg-amber-50/50 p-4 shadow-2xs transition-all hover:border-amber-500 hover:shadow-md dark:border-amber-900/40 dark:bg-amber-950/20"
         >
-          {workerRole === 'Kiosk Attendant' ? (
-            <>
-              <div>
-                <div className="flex items-center justify-between">
-                  <span className="text-sm font-semibold text-[#2E7D32] dark:text-emerald-400">
-                    {t.workerStipendLabel}
-                  </span>
-                  <UserCheck className="h-5 w-5 text-[#2E7D32] dark:text-emerald-400" />
-                </div>
-                <p className="font-mono-num mt-3 text-3xl font-bold text-slate-900 dark:text-white">
-                  ₹4,500 <span className="text-sm font-medium text-slate-500">/ mo</span>
-                </p>
-                <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
-                  {t.workerStipendNote}
-                </p>
-              </div>
-              <div className="mt-5 border-t border-slate-200 pt-3 text-xs font-semibold text-slate-500 dark:border-slate-800 dark:text-slate-400">
-                {language === 'hi'
-                  ? 'असाइन कियोस्क: K-BLR-01 (इंदिरानगर 100ft रोड)'
-                  : 'Assigned Kiosk: K-BLR-01 (Indiranagar 100ft Rd)'}
-              </div>
-            </>
-          ) : (
-            <>
-              <div>
-                <div className="flex items-center justify-between">
-                  <span className="text-sm font-semibold text-slate-600 dark:text-slate-300">
-                    {workerRole === 'Collection Partner'
-                      ? language === 'hi'
-                        ? 'डोरस्टेप बोनस'
-                        : 'Doorstep Punctuality Bonus'
-                      : language === 'hi'
-                      ? 'छंटाई गुणवत्ता बोनस'
-                      : 'Bale Sorting Quality Bonus'}
-                  </span>
-                  <PackageCheck className="h-5 w-5 text-[#2E7D32] dark:text-emerald-400" />
-                </div>
-                <p className="font-mono-num mt-3 text-3xl font-bold text-slate-900 dark:text-white">
-                  ₹1,250 <span className="text-sm font-medium text-slate-500">/ wk</span>
-                </p>
-                <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
-                  {language === 'hi'
-                    ? 'कियोस्क सहायक भूमिका चुनने पर ₹4,500/माह मानदेय जुड़ता है।'
-                    : 'Switch badge to Kiosk Attendant to view the ₹4,500/mo fixed kiosk stipend.'}
-                </p>
-              </div>
-              <div className="mt-5 border-t border-slate-200 pt-3 text-xs font-semibold text-[#2E7D32] dark:border-slate-800 dark:text-emerald-400">
-                {language === 'hi' ? 'UPI खाता सत्यापित · तुरंत भुगतान सक्रिय' : 'UPI Verified · Instant Payout Active'}
-              </div>
-            </>
-          )}
-        </section>
+          <div className="flex items-center justify-between text-amber-800 dark:text-amber-300">
+            <span className="text-xs font-bold">Pending Action</span>
+            <AlertTriangle className="h-4 w-4 text-amber-600" />
+          </div>
+          <div className="mt-2 font-mono-num text-2xl font-extrabold text-amber-900 dark:text-amber-200">
+            {pendingTasksCount}
+          </div>
+          <p className="mt-1 text-[11px] text-amber-700 dark:text-amber-400">
+            Awaiting inspection
+          </p>
+        </div>
+
+        <div
+          onClick={() => {
+            setTaskFilter('in_progress');
+            setActiveTab('tasks');
+          }}
+          className="cursor-pointer rounded-2xl border border-blue-200 bg-blue-50/50 p-4 shadow-2xs transition-all hover:border-blue-500 hover:shadow-md dark:border-blue-900/40 dark:bg-blue-950/20"
+        >
+          <div className="flex items-center justify-between text-blue-800 dark:text-blue-300">
+            <span className="text-xs font-bold">In Progress</span>
+            <Clock className="h-4 w-4 text-blue-600" />
+          </div>
+          <div className="mt-2 font-mono-num text-2xl font-extrabold text-blue-900 dark:text-blue-200">
+            {inProgressTasksCount}
+          </div>
+          <p className="mt-1 text-[11px] text-blue-700 dark:text-blue-400">
+            Currently attending
+          </p>
+        </div>
+
+        <div
+          onClick={() => {
+            setTaskFilter('resolved');
+            setActiveTab('tasks');
+          }}
+          className="cursor-pointer rounded-2xl border border-emerald-200 bg-emerald-50/50 p-4 shadow-2xs transition-all hover:border-emerald-500 hover:shadow-md dark:border-emerald-900/40 dark:bg-emerald-950/20"
+        >
+          <div className="flex items-center justify-between text-emerald-800 dark:text-emerald-300">
+            <span className="text-xs font-bold">Completed Tasks</span>
+            <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+          </div>
+          <div className="mt-2 font-mono-num text-2xl font-extrabold text-emerald-900 dark:text-emerald-200">
+            {completedTasksCount}
+          </div>
+          <p className="mt-1 text-[11px] text-emerald-700 dark:text-emerald-400">
+            Verified & closed
+          </p>
+        </div>
       </div>
 
-      {/* Main Content Split: Today's Pickups + Weekly Bar Chart */}
-      <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
-        {/* Today's Pickups List */}
-        <section className="rounded-2xl border border-slate-200 bg-white p-6 xl:col-span-7 dark:border-slate-800 dark:bg-slate-900">
-          <div className="mb-4">
-            <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">
-              {t.todaysPickupsTitle}
-            </h2>
-            <p className="text-sm text-slate-500 dark:text-slate-400">
-              {t.todaysPickupsSub}
-            </p>
+      {/* Sub Navigation Tabs */}
+      <div className="border-b border-slate-200 dark:border-slate-800">
+        <nav className="flex space-x-6 overflow-x-auto pb-1 text-sm font-semibold">
+          <button
+            type="button"
+            onClick={() => setActiveTab('tasks')}
+            className={`flex items-center gap-2 border-b-2 pb-3 transition-colors whitespace-nowrap ${
+              activeTab === 'tasks'
+                ? 'border-[#2E7D32] text-[#2E7D32] dark:border-emerald-400 dark:text-emerald-400'
+                : 'border-transparent text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
+            }`}
+          >
+            <Package className="h-4 w-4" />
+            <span>Assigned Tasks & Complaints</span>
+            {pendingTasksCount > 0 && (
+              <span className="rounded-full bg-amber-500 px-2 py-0.5 text-[10px] font-bold text-white">
+                {pendingTasksCount}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('pickups')}
+            className={`flex items-center gap-2 border-b-2 pb-3 transition-colors whitespace-nowrap ${
+              activeTab === 'pickups'
+                ? 'border-[#2E7D32] text-[#2E7D32] dark:border-emerald-400 dark:text-emerald-400'
+                : 'border-transparent text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
+            }`}
+          >
+            <Truck className="h-4 w-4" />
+            <span>Doorstep Pickups ({pickups.length})</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('earnings')}
+            className={`flex items-center gap-2 border-b-2 pb-3 transition-colors whitespace-nowrap ${
+              activeTab === 'earnings'
+                ? 'border-[#2E7D32] text-[#2E7D32] dark:border-emerald-400 dark:text-emerald-400'
+                : 'border-transparent text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
+            }`}
+          >
+            <IndianRupee className="h-4 w-4" />
+            <span>Earnings & Stats</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('profile')}
+            className={`flex items-center gap-2 border-b-2 pb-3 transition-colors whitespace-nowrap ${
+              activeTab === 'profile'
+                ? 'border-[#2E7D32] text-[#2E7D32] dark:border-emerald-400 dark:text-emerald-400'
+                : 'border-transparent text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
+            }`}
+          >
+            <User className="h-4 w-4" />
+            <span>Worker Profile</span>
+          </button>
+        </nav>
+      </div>
+
+      {/* ===================== TAB 1: ASSIGNED TASKS & COMPLAINTS ===================== */}
+      {activeTab === 'tasks' && (
+        <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2 className="font-display text-xl font-bold tracking-tight text-slate-900 dark:text-white">
+                Assigned Community Requests ({assignedComplaints.length})
+              </h2>
+              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                Tasks assigned directly to you by the municipal admin. Update status and attach completion proof.
+              </p>
+            </div>
+
+            {/* Status Filter */}
+            <div className="flex items-center rounded-xl bg-slate-100 p-1 dark:bg-slate-800">
+              {(['all', 'pending', 'in_progress', 'resolved'] as const).map((st) => (
+                <button
+                  key={st}
+                  type="button"
+                  onClick={() => setTaskFilter(st)}
+                  className={`rounded-lg px-2.5 py-1 text-xs font-bold capitalize transition-colors ${
+                    taskFilter === st
+                      ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-white'
+                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-300'
+                  }`}
+                >
+                  {st === 'all' ? 'All' : st.replace('_', ' ')}
+                </button>
+              ))}
+            </div>
           </div>
 
-          <div className="divide-y divide-slate-200 dark:divide-slate-800">
-            {pickups.map((task) => {
-              const meta = statusMeta(task.status);
-              return (
+          {filteredTasks.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-slate-200 py-12 text-center dark:border-slate-800">
+              <CheckCircle2 className="mx-auto h-8 w-8 text-emerald-500" />
+              <p className="mt-2 text-sm font-bold text-slate-800 dark:text-slate-200">
+                No tasks in this category
+              </p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                All assigned work for this filter has been attended to.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {filteredTasks.map((task) => (
                 <div
                   key={task.id}
-                  className="flex flex-col gap-3 py-4 first:pt-2 last:pb-0 sm:flex-row sm:items-center sm:justify-between"
+                  className="rounded-xl border border-slate-200 bg-white p-5 shadow-2xs transition-all hover:border-[#2E7D32]/50 dark:border-slate-800 dark:bg-slate-900"
                 >
-                  <div className="space-y-1">
-                    <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-                      <span className="font-mono-num font-semibold text-slate-700 dark:text-slate-300">
-                        {task.timeSlot}
-                      </span>
-                      <span aria-hidden="true">·</span>
-                      <span>{task.ward}</span>
-                      <span aria-hidden="true">·</span>
-                      <span className={`inline-flex items-center gap-1 font-semibold ${meta.textClass}`}>
-                        {meta.icon}
-                        <span>{meta.label}</span>
-                      </span>
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono text-xs font-bold text-slate-900 dark:text-white">
+                          {task.id}
+                        </span>
+                        <span
+                          className={`rounded-md border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
+                            task.priority === 'urgent'
+                              ? 'border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-900 dark:bg-rose-950/60 dark:text-rose-300'
+                              : task.priority === 'high'
+                              ? 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900 dark:bg-amber-950/60 dark:text-amber-300'
+                              : 'border-blue-200 bg-blue-50 text-blue-800 dark:border-blue-900 dark:bg-blue-950/60 dark:text-blue-300'
+                          }`}
+                        >
+                          {task.priority} Priority
+                        </span>
+                        <span
+                          className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${
+                            task.status === 'resolved'
+                              ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                              : task.status === 'in_progress'
+                              ? 'bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300'
+                              : 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                          }`}
+                        >
+                          {task.status.replace('_', ' ')}
+                        </span>
+                      </div>
+                      <h3 className="mt-2 text-base font-bold text-slate-900 dark:text-white">
+                        {task.title}
+                      </h3>
+                      <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
+                        {task.description}
+                      </p>
                     </div>
 
-                    <p className="text-base font-bold text-slate-900 dark:text-white">
-                      {task.household}
-                    </p>
-                    <p className="flex items-start gap-1.5 text-sm text-slate-600 dark:text-slate-300">
-                      <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" />
-                      <span>{task.address}</span>
-                    </p>
+                    <button
+                      type="button"
+                      onClick={() => handleOpenTaskUpdate(task)}
+                      className="shrink-0 rounded-xl bg-[#2E7D32] px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-emerald-800"
+                    >
+                      Update Task & Notes
+                    </button>
+                  </div>
 
-                    <div className="flex flex-wrap items-center gap-4 pt-1 text-xs font-semibold">
-                      <span className="inline-flex items-center gap-1.5 text-[#2E7D32] dark:text-emerald-400">
-                        <span className="h-2.5 w-2.5 rounded-sm bg-[#2E7D32]" aria-hidden="true" />
-                        <span className="font-mono-num">{task.greenBags}</span>
-                        <span>{language === 'hi' ? 'हरा' : 'Green'}</span>
+                  <div className="mt-4 grid grid-cols-1 gap-2 rounded-xl bg-slate-50 p-3 text-xs sm:grid-cols-3 dark:bg-slate-800/40">
+                    <div>
+                      <span className="font-semibold text-slate-500">Resident:</span>{' '}
+                      <span className="font-bold text-slate-800 dark:text-slate-200">
+                        {task.residentName}
                       </span>
-                      <span className="inline-flex items-center gap-1.5 text-[#1565C0] dark:text-blue-400">
-                        <span className="h-2.5 w-2.5 rounded-sm bg-[#1565C0]" aria-hidden="true" />
-                        <span className="font-mono-num">{task.blueBags}</span>
-                        <span>{language === 'hi' ? 'नीला' : 'Blue'}</span>
-                      </span>
-                      <span className="font-mono-num text-slate-600 dark:text-slate-400">
-                        {task.estWeightKg.toFixed(1)} kg · +₹{task.commissionInr.toFixed(0)}
-                      </span>
+                    </div>
+                    <div>
+                      <span className="font-semibold text-slate-500">Location:</span>{' '}
+                      <span className="text-slate-700 dark:text-slate-300">{task.residentAddress}</span>
+                    </div>
+                    <div>
+                      <span className="font-semibold text-slate-500">Contact:</span>{' '}
+                      <span className="text-slate-700 dark:text-slate-300">{task.residentPhone}</span>
                     </div>
                   </div>
 
-                  <div className="shrink-0">
-                    {task.status === 'pending' && (
-                      <button
-                        type="button"
-                        onClick={() => handleAdvancePickup(task.id)}
-                        className="min-h-[44px] w-full rounded-xl bg-[#1565C0] px-4 py-2 text-xs font-bold text-white transition-colors hover:bg-[#104f99] whitespace-nowrap sm:w-auto"
-                      >
-                        {t.markCollected}
-                      </button>
-                    )}
-                    {task.status === 'collected' && (
-                      <button
-                        type="button"
-                        onClick={() => handleAdvancePickup(task.id)}
-                        className="min-h-[44px] w-full rounded-xl bg-[#2E7D32] px-4 py-2 text-xs font-bold text-white transition-colors hover:bg-[#246327] whitespace-nowrap sm:w-auto"
-                      >
-                        {t.markDeposited}
-                      </button>
-                    )}
-                    {task.status === 'deposited' && (
-                      <span className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-semibold text-[#2E7D32] dark:border-emerald-800/60 dark:bg-emerald-950/50 dark:text-emerald-300">
-                        <CheckCircle2 className="h-4 w-4" />
-                        <span className="font-mono-num">+₹{task.commissionInr.toFixed(0)}</span>
-                      </span>
-                    )}
+                  {task.workerNotes && (
+                    <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50/60 p-2.5 text-xs text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/20 dark:text-amber-300">
+                      <span className="font-bold">Latest Note:</span> {task.workerNotes}
+                    </div>
+                  )}
+
+                  {task.completionProofPhoto && (
+                    <div className="mt-3 flex items-center gap-3">
+                      <span className="text-xs font-semibold text-slate-500">Attached Proof:</span>
+                      <img
+                        src={task.completionProofPhoto}
+                        alt="Proof"
+                        className="h-12 w-20 rounded-lg object-cover border border-slate-200 dark:border-slate-700"
+                      />
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* ===================== TAB 2: DOORSTEP PICKUPS ===================== */}
+      {activeTab === 'pickups' && (
+        <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+          <div className="mb-5 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2 className="font-display text-xl font-bold tracking-tight text-slate-900 dark:text-white">
+                {t.todaysPickupsTitle}
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                {t.todaysPickupsSub}
+              </p>
+            </div>
+            <span className="text-xs font-bold text-[#2E7D32] dark:text-emerald-400">
+              {pickups.filter((p) => p.status === 'deposited').length} of {pickups.length} completed
+            </span>
+          </div>
+
+          <div className="space-y-3">
+            {pickups.map((task) => (
+              <div
+                key={task.id}
+                className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4 transition-colors hover:bg-slate-100/70 sm:flex-row sm:items-center sm:justify-between dark:border-slate-800 dark:bg-slate-800/40 dark:hover:bg-slate-800/70"
+              >
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-xs font-bold text-slate-900 dark:text-white">
+                      {task.id}
+                    </span>
+                    <span className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                      {task.household}
+                    </span>
+                    <span className="text-xs text-slate-500 dark:text-slate-400">
+                      ({task.timeSlot})
+                    </span>
+                  </div>
+                  <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
+                    {task.address} · {task.ward}
+                  </p>
+                  <div className="mt-1.5 flex items-center gap-3 text-xs font-semibold">
+                    <span className="text-[#2E7D32] dark:text-emerald-400">
+                      {task.greenBags} Green
+                    </span>
+                    <span className="text-slate-400">·</span>
+                    <span className="text-[#1565C0] dark:text-blue-400">
+                      {task.blueBags} Blue
+                    </span>
+                    <span className="text-slate-400">·</span>
+                    <span className="font-bold text-slate-800 dark:text-slate-200">
+                      {task.estWeightKg} kg · +₹{task.commissionInr}
+                    </span>
                   </div>
                 </div>
-              );
-            })}
+
+                <div className="shrink-0">
+                  {task.status === 'pending' && (
+                    <button
+                      type="button"
+                      onClick={() => handleAdvancePickup(task.id)}
+                      className="min-h-[40px] rounded-xl bg-[#1565C0] px-4 py-2 text-xs font-bold text-white hover:bg-[#104f99]"
+                    >
+                      {t.markCollected}
+                    </button>
+                  )}
+                  {task.status === 'collected' && (
+                    <button
+                      type="button"
+                      onClick={() => handleAdvancePickup(task.id)}
+                      className="min-h-[40px] rounded-xl bg-[#2E7D32] px-4 py-2 text-xs font-bold text-white hover:bg-[#246327]"
+                    >
+                      {t.markDeposited}
+                    </button>
+                  )}
+                  {task.status === 'deposited' && (
+                    <span className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-bold text-[#2E7D32] dark:border-emerald-800/60 dark:bg-emerald-950/50 dark:text-emerald-300">
+                      <CheckCircle2 className="h-4 w-4" />
+                      <span>+₹{task.commissionInr.toFixed(0)} Credited</span>
+                    </span>
+                  )}
+                </div>
+              </div>
+            ))}
           </div>
         </section>
+      )}
 
-        {/* Bar Chart: Weekly kg Collected and Earnings */}
-        <section className="rounded-2xl border border-slate-200 bg-white p-6 xl:col-span-5 dark:border-slate-800 dark:bg-slate-900">
-          <div className="mb-5">
-            <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">
-              {t.workerChartTitle}
+      {/* ===================== TAB 3: EARNINGS & STATS ===================== */}
+      {activeTab === 'earnings' && (
+        <div className="space-y-6">
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+            {/* Commission Card */}
+            <div className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+              <div className="flex items-center justify-between text-slate-500">
+                <span className="text-xs font-bold uppercase tracking-wider">
+                  Weekly Collection Payout
+                </span>
+                <IndianRupee className="h-5 w-5 text-[#2E7D32]" />
+              </div>
+              <div className="mt-3 font-mono-num text-3xl font-extrabold text-slate-900 dark:text-white">
+                ₹{weeklyCommission.toFixed(2)}
+              </div>
+              <p className="mt-1 text-xs text-[#2E7D32] dark:text-emerald-400 font-semibold">
+                Credited directly to linked Aadhaar bank account
+              </p>
+              <div className="mt-4 space-y-2 border-t border-slate-100 pt-3 text-xs text-slate-600 dark:border-slate-800 dark:text-slate-400">
+                <div className="flex justify-between">
+                  <span>Dry Segregated (Blue):</span>
+                  <span className="font-bold text-slate-900 dark:text-white">₹3.50 / kg</span>
+                </div>
+                <div className="flex justify-between">
+                  <span>Wet Compostable (Green):</span>
+                  <span className="font-bold text-slate-900 dark:text-white">₹1.50 / kg</span>
+                </div>
+              </div>
+            </div>
+
+            {/* Monthly Stipend Card */}
+            <div className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+              <div className="flex items-center justify-between text-slate-500">
+                <span className="text-xs font-bold uppercase tracking-wider">
+                  Monthly Kiosk Stipend
+                </span>
+                <BadgeCheck className="h-5 w-5 text-[#1565C0]" />
+              </div>
+              <div className="mt-3 font-mono-num text-3xl font-extrabold text-slate-900 dark:text-white">
+                ₹6,500.00
+              </div>
+              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                Fixed monthly grant for kiosk maintenance & dispenser support
+              </p>
+              <div className="mt-4 border-t border-slate-100 pt-3 text-xs text-slate-600 dark:border-slate-800 dark:text-slate-400">
+                Next disbursement date: <span className="font-bold text-slate-900 dark:text-white">01 Dec 2026</span>
+              </div>
+            </div>
+
+            {/* Total Bags Checked */}
+            <div className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+              <div className="flex items-center justify-between text-slate-500">
+                <span className="text-xs font-bold uppercase tracking-wider">
+                  Total Tasks Completed
+                </span>
+                <PackageCheck className="h-5 w-5 text-amber-600" />
+              </div>
+              <div className="mt-3 font-mono-num text-3xl font-extrabold text-slate-900 dark:text-white">
+                {workerProfile?.completedTasksCount || 148}
+              </div>
+              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                Doorstep pickups and community issue tickets closed
+              </p>
+              <div className="mt-4 border-t border-slate-100 pt-3 text-xs font-semibold text-[#2E7D32] dark:border-slate-800 dark:text-emerald-400">
+                Quality Rating: 4.9 / 5.0 (Zone Rank #1)
+              </div>
+            </div>
+          </div>
+
+          {/* Weekly Collection Chart */}
+          <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+            <div className="mb-5">
+              <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">
+                {t.workerChartTitle}
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Daily volume and earnings credited over the current cycle
+              </p>
+            </div>
+
+            <div className="h-72 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart
+                  data={WORKER_WEEKLY_STATS}
+                  margin={{ top: 10, right: 8, left: -12, bottom: 0 }}
+                >
+                  <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} vertical={false} />
+                  <XAxis
+                    dataKey="day"
+                    tick={{ fill: axisTickColor, fontSize: 12 }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <YAxis
+                    yAxisId="left"
+                    tick={{ fill: axisTickColor, fontSize: 12 }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <YAxis
+                    yAxisId="right"
+                    orientation="right"
+                    tick={{ fill: axisTickColor, fontSize: 12 }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <Tooltip
+                    contentStyle={{
+                      backgroundColor: darkMode ? '#0f172a' : '#ffffff',
+                      borderColor: darkMode ? '#1e293b' : '#e2e8f0',
+                      borderRadius: '12px',
+                      color: darkMode ? '#f8fafc' : '#0f172a',
+                      fontSize: '13px',
+                    }}
+                  />
+                  <Legend wrapperStyle={{ fontSize: '12px' }} />
+                  <Bar
+                    yAxisId="left"
+                    dataKey="kgCollected"
+                    name="Weight (kg)"
+                    fill="#2E7D32"
+                    radius={[6, 6, 0, 0]}
+                  />
+                  <Bar
+                    yAxisId="right"
+                    dataKey="earningsInr"
+                    name="Earnings (₹)"
+                    fill="#1565C0"
+                    radius={[6, 6, 0, 0]}
+                  />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {/* ===================== TAB 4: WORKER PROFILE ===================== */}
+      {activeTab === 'profile' && (
+        <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+          <div className="max-w-2xl">
+            <h2 className="font-display text-xl font-bold tracking-tight text-slate-900 dark:text-white">
+              Field Partner Identification & Badging
             </h2>
-            <p className="text-sm text-slate-500 dark:text-slate-400">
-              {language === 'hi'
-                ? 'कुल: 543 kg संग्रह · ₹2,220 कमीशन'
-                : 'Total: 543 kg collected · ₹2,220 commission'}
+            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+              Official municipal badge issued under the BBMP circular economy initiative
             </p>
-          </div>
 
-          <div className="h-80 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart
-                data={WORKER_WEEKLY_STATS}
-                margin={{ top: 10, right: 8, left: -12, bottom: 0 }}
-              >
-                <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} vertical={false} />
-                <XAxis
-                  dataKey={language === 'hi' ? 'dayHi' : 'day'}
-                  tick={{ fill: axisTickColor, fontSize: 12 }}
-                  axisLine={false}
-                  tickLine={false}
-                />
-                <YAxis
-                  yAxisId="left"
-                  tick={{ fill: axisTickColor, fontSize: 12 }}
-                  axisLine={false}
-                  tickLine={false}
-                />
-                <YAxis
-                  yAxisId="right"
-                  orientation="right"
-                  tick={{ fill: axisTickColor, fontSize: 12 }}
-                  axisLine={false}
-                  tickLine={false}
-                />
-                <Tooltip
-                  contentStyle={{
-                    backgroundColor: darkMode ? '#0f172a' : '#ffffff',
-                    borderColor: darkMode ? '#1e293b' : '#e2e8f0',
-                    borderRadius: '12px',
-                    color: darkMode ? '#f8fafc' : '#0f172a',
-                    fontSize: '13px',
-                  }}
-                />
-                <Legend wrapperStyle={{ fontSize: '12px' }} />
-                <Bar
-                  yAxisId="left"
-                  dataKey="kgCollected"
-                  name={language === 'hi' ? 'वजन (kg)' : 'Weight (kg)'}
-                  fill="#2E7D32"
-                  radius={[6, 6, 0, 0]}
-                />
-                <Bar
-                  yAxisId="right"
-                  dataKey="earningsInr"
-                  name={language === 'hi' ? 'कमाई (₹)' : 'Earnings (₹)'}
-                  fill="#1565C0"
-                  radius={[6, 6, 0, 0]}
-                />
-              </BarChart>
-            </ResponsiveContainer>
+            {/* ID Badge Card */}
+            <div className="mt-6 overflow-hidden rounded-2xl border border-emerald-300 bg-linear-to-br from-emerald-50 to-green-100/50 p-6 shadow-sm dark:border-emerald-900 dark:from-slate-900 dark:to-emerald-950/40">
+              <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
+                <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-2xl bg-[#2E7D32] text-white shadow-md">
+                  <UserCheck className="h-10 w-10" />
+                </div>
+                <div className="flex-1">
+                  <div className="flex items-center gap-2">
+                    <span className="rounded-md bg-[#2E7D32] px-2.5 py-0.5 text-xs font-bold text-white uppercase tracking-wider">
+                      {workerProfile?.role}
+                    </span>
+                    <span className="font-mono text-xs font-bold text-emerald-800 dark:text-emerald-300">
+                      {workerProfile?.id}
+                    </span>
+                  </div>
+                  <h3 className="mt-1 font-display text-2xl font-bold text-slate-900 dark:text-white">
+                    {workerProfile?.name}
+                  </h3>
+                  <p className="text-xs text-slate-600 dark:text-slate-400">
+                    {workerProfile?.zone}
+                  </p>
+                </div>
+              </div>
+
+              <div className="mt-6 grid grid-cols-2 gap-4 border-t border-emerald-200/80 pt-4 text-xs dark:border-emerald-900/60">
+                <div>
+                  <span className="text-slate-500 dark:text-slate-400">Registered Phone:</span>
+                  <p className="font-bold text-slate-900 dark:text-white">{workerProfile?.phone}</p>
+                </div>
+                <div>
+                  <span className="text-slate-500 dark:text-slate-400">Official Email:</span>
+                  <p className="font-bold text-slate-900 dark:text-white">{workerProfile?.email}</p>
+                </div>
+                <div>
+                  <span className="text-slate-500 dark:text-slate-400">Partner Since:</span>
+                  <p className="font-bold text-slate-900 dark:text-white">{workerProfile?.registeredDate}</p>
+                </div>
+                <div>
+                  <span className="text-slate-500 dark:text-slate-400">Operational Status:</span>
+                  <p className="font-bold text-[#2E7D32] dark:text-emerald-400">Verified & Active</p>
+                </div>
+              </div>
+            </div>
           </div>
         </section>
-      </div>
+      )}
+
+      {/* ===================== UPDATE TASK STATUS MODAL ===================== */}
+      {selectedTask && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-slate-900">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3 dark:border-slate-800">
+              <div>
+                <h3 className="font-display text-lg font-bold text-slate-900 dark:text-white">
+                  Update Task Status & Progress
+                </h3>
+                <p className="font-mono text-xs text-slate-500 dark:text-slate-400">
+                  {selectedTask.id} · {selectedTask.title}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedTask(null)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-800"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveTaskUpdate} className="mt-4 space-y-4">
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
+                  Set Task Status
+                </label>
+                <select
+                  value={newStatus}
+                  onChange={(e) => setNewStatus(e.target.value as ComplaintStatus)}
+                  className="mt-1 block w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#2E7D32] focus:outline-hidden dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                >
+                  <option value="pending">Pending</option>
+                  <option value="in_progress">In Progress</option>
+                  <option value="resolved">Resolved / Completed</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
+                  Work Progress Update / Notes
+                </label>
+                <textarea
+                  rows={3}
+                  value={workerNote}
+                  onChange={(e) => setWorkerNote(e.target.value)}
+                  placeholder="e.g. Arrived on site, collected 2 bags from outside Flat 402, verified segregation..."
+                  className="mt-1 block w-full rounded-xl border border-slate-300 bg-white p-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#2E7D32] focus:outline-hidden dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                />
+              </div>
+
+              {/* Completion Proof Upload */}
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
+                  Upload Completion Proof / Photo
+                </label>
+                <div className="mt-1.5 flex flex-col gap-2">
+                  <div className="flex items-center gap-2">
+                    <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
+                      <Camera className="h-4 w-4" />
+                      <span>Choose Image</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={handlePhotoUpload}
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      onClick={handleUsePresetProof}
+                      className="rounded-xl border border-[#2E7D32]/30 bg-[#2E7D32]/10 px-3 py-2 text-xs font-bold text-[#2E7D32] hover:bg-[#2E7D32]/20 dark:text-emerald-400"
+                    >
+                      Use Verified Work Stamp
+                    </button>
+                  </div>
+
+                  {proofPhotoData && (
+                    <div className="relative mt-2 overflow-hidden rounded-xl border border-slate-200 dark:border-slate-700">
+                      <img
+                        src={proofPhotoData}
+                        alt="Proof Preview"
+                        className="h-32 w-full object-cover"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setProofPhotoData(null)}
+                        className="absolute right-2 top-2 rounded-md bg-slate-900/80 p-1 text-white hover:bg-slate-900"
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setSelectedTask(null)}
+                  className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="rounded-xl bg-[#2E7D32] px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-emerald-800"
+                >
+                  Save & Notify Resident
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

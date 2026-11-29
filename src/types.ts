@@ -118,3 +118,102 @@ export interface SampleBagScenario {
   purityPct: number;
   items: DetectedItem[];
 }
+
+export interface AuthUser {
+  id: string;
+  username: string;
+  role: UserRole;
+  name: string;
+  avatar?: string;
+  email?: string;
+  phone?: string;
+  token?: string;
+  meta?: Record<string, any>;
+}
+
+export type ComplaintStatus = 'pending' | 'in_progress' | 'resolved' | 'rejected';
+export type ComplaintPriority = 'low' | 'medium' | 'high' | 'urgent';
+export type ComplaintCategory =
+  | 'Missed Doorstep Pickup'
+  | 'Kiosk Machine Offline / Full'
+  | 'Damaged / Missing Bag Rolls'
+  | 'Purity Score Dispute'
+  | 'Illegal Dumping in Ward'
+  | 'General Inquiry / Other';
+
+export interface ComplaintUpdate {
+  id: string;
+  timestamp: string;
+  authorRole: UserRole;
+  authorName: string;
+  message: string;
+  attachmentUrl?: string;
+}
+
+export interface Complaint {
+  id: string; // e.g. CMP-2026-001
+  residentId: string;
+  residentName: string;
+  residentPhone: string;
+  residentAddress: string;
+  ward: string;
+  category: ComplaintCategory;
+  title: string;
+  description: string;
+  photoUrl?: string;
+  priority: ComplaintPriority;
+  status: ComplaintStatus;
+  createdAt: string;
+  updatedAt: string;
+  assignedWorkerId?: string;
+  assignedWorkerName?: string;
+  assignedAt?: string;
+  workerNotes?: string;
+  completionProofPhoto?: string;
+  updates: ComplaintUpdate[];
+}
+
+export interface ResidentProfile {
+  id: string;
+  name: string;
+  username: string;
+  phone: string;
+  email: string;
+  address: string;
+  ward: string;
+  apartment: string;
+  totalDeposits: number;
+  cleanStreak: number;
+  walletBalance: number;
+  lifetimeEarnings: number;
+  status: 'active' | 'suspended';
+  registeredDate: string;
+}
+
+export interface WorkerProfile {
+  id: string;
+  name: string;
+  username: string;
+  phone: string;
+  email: string;
+  role: WorkerRoleType;
+  zone: string;
+  rating: number;
+  status: 'active' | 'on_break' | 'offline';
+  assignedTasksCount: number;
+  completedTasksCount: number;
+  weeklyCommission: number;
+  registeredDate: string;
+}
+
+export interface AppNotification {
+  id: string;
+  recipientRole: UserRole;
+  recipientId?: string;
+  title: string;
+  message: string;
+  timestamp: string;
+  read: boolean;
+  type: 'complaint_created' | 'complaint_assigned' | 'status_updated' | 'payout_processed' | 'alert';
+  linkId?: string;
+}

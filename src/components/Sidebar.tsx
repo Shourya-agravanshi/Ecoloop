@@ -1,65 +1,195 @@
 import React from 'react';
 import {
+  Bell,
   Camera,
+  CheckCircle2,
+  HelpCircle,
   Home,
+  IndianRupee,
   Languages,
+  Layers,
+  LogOut,
+  MessageSquare,
   Moon,
+  Package,
   Recycle,
+  Settings,
   ShieldCheck,
   Sun,
   Truck,
+  User,
+  Users,
+  Wallet,
   X,
 } from 'lucide-react';
 import { TRANSLATIONS } from '../i18n';
-import type { Language, PageId, UserRole } from '../types';
+import type { AuthUser, Language, PageId, UserRole } from '../types';
 
 interface SidebarProps {
+  user: AuthUser | null;
   activeRole: UserRole;
   activePage: PageId;
+  activeSubTab?: string;
   language: Language;
   darkMode: boolean;
   mobileOpen: boolean;
-  onSelectRole: (role: UserRole) => void;
+  onSelectSubTab: (tab: string) => void;
   onSelectPage: (page: PageId) => void;
+  onLogout: () => void;
   onToggleLanguage: () => void;
   onToggleDarkMode: () => void;
   onCloseMobile: () => void;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
+  user,
   activeRole,
   activePage,
+  activeSubTab = 'overview',
   language,
   darkMode,
   mobileOpen,
-  onSelectRole,
+  onSelectSubTab,
   onSelectPage,
+  onLogout,
   onToggleLanguage,
   onToggleDarkMode,
   onCloseMobile,
 }) => {
   const t = TRANSLATIONS[language];
 
-  const roleOptions: { id: UserRole; label: string }[] = [
-    { id: 'resident', label: t.roleResident },
-    { id: 'worker', label: t.roleWorker },
-    { id: 'admin', label: t.roleAdmin },
+  // Role-specific navigation items
+  const adminNavItems = [
+    {
+      id: 'overview',
+      label: 'Pilot Overview & Kiosks',
+      icon: <Layers className="h-4 w-4 shrink-0" />,
+      page: 'admin' as PageId,
+    },
+    {
+      id: 'complaints',
+      label: 'Complaints & Tasks',
+      icon: <MessageSquare className="h-4 w-4 shrink-0" />,
+      page: 'admin' as PageId,
+    },
+    {
+      id: 'residents',
+      label: 'Manage Residents',
+      icon: <Users className="h-4 w-4 shrink-0" />,
+      page: 'admin' as PageId,
+    },
+    {
+      id: 'workers',
+      label: 'Manage Workers',
+      icon: <Truck className="h-4 w-4 shrink-0" />,
+      page: 'admin' as PageId,
+    },
+    {
+      id: 'settings',
+      label: 'System Data & Controls',
+      icon: <Settings className="h-4 w-4 shrink-0" />,
+      page: 'admin' as PageId,
+    },
+    {
+      id: 'ai-demo',
+      label: 'AI Bag Check Demo',
+      icon: <Camera className="h-4 w-4 shrink-0" />,
+      page: 'ai-demo' as PageId,
+    },
   ];
 
-  const navItems: { id: PageId; label: string; icon: React.ReactNode }[] = [
-    { id: 'resident', label: t.navResident, icon: <Home className="h-4 w-4 shrink-0" /> },
-    { id: 'worker', label: t.navWorker, icon: <Truck className="h-4 w-4 shrink-0" /> },
-    { id: 'admin', label: t.navAdmin, icon: <ShieldCheck className="h-4 w-4 shrink-0" /> },
-    { id: 'ai-demo', label: t.navAiDemo, icon: <Camera className="h-4 w-4 shrink-0" /> },
+  const workerNavItems = [
+    {
+      id: 'tasks',
+      label: 'Assigned Tasks & Issues',
+      icon: <Package className="h-4 w-4 shrink-0" />,
+      page: 'worker' as PageId,
+    },
+    {
+      id: 'pickups',
+      label: 'Doorstep Pickups',
+      icon: <Truck className="h-4 w-4 shrink-0" />,
+      page: 'worker' as PageId,
+    },
+    {
+      id: 'earnings',
+      label: 'Earnings & Commission',
+      icon: <IndianRupee className="h-4 w-4 shrink-0" />,
+      page: 'worker' as PageId,
+    },
+    {
+      id: 'profile',
+      label: 'Worker ID Profile',
+      icon: <User className="h-4 w-4 shrink-0" />,
+      page: 'worker' as PageId,
+    },
   ];
+
+  const residentNavItems = [
+    {
+      id: 'overview',
+      label: 'Wallet & Waste Insights',
+      icon: <Wallet className="h-4 w-4 shrink-0" />,
+      page: 'resident' as PageId,
+    },
+    {
+      id: 'complaints',
+      label: 'My Complaints & Issues',
+      icon: <MessageSquare className="h-4 w-4 shrink-0" />,
+      page: 'resident' as PageId,
+    },
+    {
+      id: 'notifications',
+      label: 'Notification Center',
+      icon: <Bell className="h-4 w-4 shrink-0" />,
+      page: 'resident' as PageId,
+    },
+    {
+      id: 'profile',
+      label: 'Profile & Settings',
+      icon: <User className="h-4 w-4 shrink-0" />,
+      page: 'resident' as PageId,
+    },
+    {
+      id: 'ai-demo',
+      label: 'AI Bag Check Demo',
+      icon: <Camera className="h-4 w-4 shrink-0" />,
+      page: 'ai-demo' as PageId,
+    },
+  ];
+
+  const activeNavItems =
+    activeRole === 'admin'
+      ? adminNavItems
+      : activeRole === 'worker'
+      ? workerNavItems
+      : residentNavItems;
+
+  const roleBadgeMeta = {
+    admin: {
+      badge: 'Admin Control Center',
+      color: 'bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-950/60 dark:text-indigo-300 dark:border-indigo-800',
+      icon: <ShieldCheck className="h-3.5 w-3.5" />,
+    },
+    worker: {
+      badge: 'Field Partner Workspace',
+      color: 'bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800',
+      icon: <Truck className="h-3.5 w-3.5" />,
+    },
+    resident: {
+      badge: 'Community Resident Portal',
+      color: 'bg-green-50 text-[#2E7D32] border-green-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800',
+      icon: <Home className="h-3.5 w-3.5" />,
+    },
+  }[activeRole];
 
   const sidebarContent = (
     <div className="flex h-full flex-col justify-between bg-white px-4 py-5 text-slate-900 dark:bg-slate-900 dark:text-slate-100">
-      <div className="space-y-6">
+      <div className="space-y-5">
         {/* Brand Header */}
         <div className="flex items-center justify-between px-1">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#2E7D32] text-white">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#2E7D32] text-white shadow-sm">
               <Recycle className="h-5 w-5" />
             </div>
             <div>
@@ -81,52 +211,41 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </button>
         </div>
 
-        {/* Role Switcher at Top */}
-        <div>
-          <p className="mb-2 px-1 text-xs font-semibold text-slate-500 dark:text-slate-400">
-            {t.roleSwitcherLabel}
-          </p>
+        {/* Role Badge Indicator */}
+        <div className="px-1">
           <div
-            role="group"
-            aria-label={t.roleSwitcherLabel}
-            className="grid grid-cols-3 gap-1 rounded-xl bg-slate-100 p-1 dark:bg-slate-800"
+            className={`flex items-center gap-2 rounded-xl border p-2.5 text-xs font-bold ${roleBadgeMeta.color}`}
           >
-            {roleOptions.map((role) => {
-              const active = activeRole === role.id;
-              return (
-                <button
-                  key={role.id}
-                  type="button"
-                  onClick={() => {
-                    onSelectRole(role.id);
-                    onCloseMobile();
-                  }}
-                  className={`min-h-[38px] truncate rounded-lg px-2 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2E7D32] ${
-                    active
-                      ? 'bg-[#2E7D32] text-white shadow-sm'
-                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
-                  }`}
-                >
-                  {role.label}
-                </button>
-              );
-            })}
+            {roleBadgeMeta.icon}
+            <span className="truncate">{roleBadgeMeta.badge}</span>
           </div>
         </div>
 
-        {/* Primary Navigation */}
+        {/* Primary Role-Specific Navigation Menu */}
         <nav aria-label="Main navigation" className="space-y-1">
-          {navItems.map((item) => {
-            const isActive = activePage === item.id;
+          <div className="px-2 pb-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+            Navigation Menu
+          </div>
+          {activeNavItems.map((item) => {
+            const isAiDemoItem = item.id === 'ai-demo';
+            const isActive = isAiDemoItem
+              ? activePage === 'ai-demo'
+              : activePage === item.page && (activeSubTab === item.id || (!activeSubTab && item.id === 'overview'));
+
             return (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => {
-                  onSelectPage(item.id);
+                  if (isAiDemoItem) {
+                    onSelectPage('ai-demo');
+                  } else {
+                    onSelectPage(item.page);
+                    onSelectSubTab(item.id);
+                  }
                   onCloseMobile();
                 }}
-                className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-left text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2E7D32] ${
+                className={`flex min-h-[42px] w-full items-center gap-3 rounded-xl px-3.5 py-2 text-left text-xs font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2E7D32] ${
                   isActive
                     ? 'bg-[#2E7D32]/10 text-[#2E7D32] dark:bg-[#2E7D32]/25 dark:text-emerald-300'
                     : 'text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
@@ -139,85 +258,98 @@ export const Sidebar: React.FC<SidebarProps> = ({
           })}
         </nav>
 
-        {/* Simple Bag Key for Low-Literacy Clarity */}
+        {/* Bag Color Guide */}
         <div className="border-t border-slate-200 pt-4 dark:border-slate-800">
-          <p className="mb-2.5 px-1 text-xs font-semibold text-slate-500 dark:text-slate-400">
+          <p className="mb-2 px-1 text-xs font-semibold text-slate-500 dark:text-slate-400">
             {t.bagGuideTitle}
           </p>
-          <div className="space-y-2 px-1 text-sm font-medium">
-            <div className="flex items-center gap-2.5">
-              <span
-                className="h-3.5 w-3.5 shrink-0 rounded-sm bg-[#2E7D32]"
-                aria-hidden="true"
-              />
-              <span className="text-slate-700 dark:text-slate-200">{t.greenBagShort}</span>
+          <div className="space-y-1.5 px-1 text-xs font-medium">
+            <div className="flex items-center gap-2">
+              <span className="h-3 w-3 shrink-0 rounded-xs bg-[#2E7D32]" aria-hidden="true" />
+              <span className="text-slate-700 dark:text-slate-300">{t.greenBagShort}</span>
             </div>
-            <div className="flex items-center gap-2.5">
-              <span
-                className="h-3.5 w-3.5 shrink-0 rounded-sm bg-[#1565C0]"
-                aria-hidden="true"
-              />
-              <span className="text-slate-700 dark:text-slate-200">{t.blueBagShort}</span>
+            <div className="flex items-center gap-2">
+              <span className="h-3 w-3 shrink-0 rounded-xs bg-[#1565C0]" aria-hidden="true" />
+              <span className="text-slate-700 dark:text-slate-300">{t.blueBagShort}</span>
             </div>
           </div>
         </div>
       </div>
 
-      {/* Bottom Controls: Language + Dark Mode */}
-      <div className="space-y-2 border-t border-slate-200 pt-4 dark:border-slate-800">
+      {/* Bottom Section: User Info, Logout & Preferences */}
+      <div className="space-y-3 border-t border-slate-200 pt-4 dark:border-slate-800">
+        {/* User Card */}
+        {user && (
+          <div className="rounded-xl border border-slate-200 bg-slate-50 p-2.5 dark:border-slate-800 dark:bg-slate-800/50">
+            <div className="flex items-center justify-between">
+              <div className="truncate">
+                <p className="truncate text-xs font-bold text-slate-900 dark:text-white">
+                  {user.name}
+                </p>
+                <p className="truncate font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                  {user.id} ({user.username})
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Logout Button */}
         <button
           type="button"
-          onClick={onToggleLanguage}
-          className="flex min-h-[44px] w-full items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-100 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-200 dark:hover:bg-slate-800"
+          onClick={onLogout}
+          className="flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-bold text-rose-700 transition-colors hover:bg-rose-100 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300 dark:hover:bg-rose-950/70"
         >
-          <span className="flex items-center gap-2.5">
-            <Languages className="h-4 w-4 text-[#1565C0] dark:text-blue-400" />
-            <span>{t.languageLabel}</span>
-          </span>
-          <span className="font-mono-num text-xs font-bold text-[#1565C0] dark:text-blue-300">
-            {language === 'en' ? 'EN / हिन्दी' : 'हिन्दी / EN'}
-          </span>
+          <LogOut className="h-4 w-4" />
+          <span>Log Out of Session</span>
         </button>
 
-        <button
-          type="button"
-          onClick={onToggleDarkMode}
-          className="flex min-h-[44px] w-full items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-100 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-200 dark:hover:bg-slate-800"
-        >
-          <span className="flex items-center gap-2.5">
+        {/* Preferences: Language + Theme */}
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={onToggleLanguage}
+            className="flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-2 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-200"
+          >
+            <Languages className="h-3.5 w-3.5 text-[#1565C0] dark:text-blue-400" />
+            <span>{language === 'en' ? 'हिन्दी' : 'EN'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onToggleDarkMode}
+            className="flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-2 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-200"
+          >
             {darkMode ? (
-              <Sun className="h-4 w-4 text-amber-400" />
+              <Sun className="h-3.5 w-3.5 text-amber-400" />
             ) : (
-              <Moon className="h-4 w-4 text-slate-600" />
+              <Moon className="h-3.5 w-3.5 text-slate-600" />
             )}
-            <span>{darkMode ? t.lightMode : t.darkMode}</span>
-          </span>
-          <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            {darkMode ? 'ON' : 'OFF'}
-          </span>
-        </button>
+            <span>{darkMode ? 'Light' : 'Dark'}</span>
+          </button>
+        </div>
       </div>
     </div>
   );
 
   return (
     <>
-      {/* Desktop Sidebar */}
-      <aside className="hidden w-[264px] shrink-0 border-r border-slate-200 lg:block dark:border-slate-800">
-        <div className="sticky top-0 h-screen overflow-y-auto">{sidebarContent}</div>
+      {/* Desktop Sidebar (Fixed left) */}
+      <aside className="hidden w-64 shrink-0 border-r border-slate-200 lg:block dark:border-slate-800">
+        <div className="sticky top-0 h-screen">{sidebarContent}</div>
       </aside>
 
-      {/* Mobile Drawer Overlay */}
+      {/* Mobile Drawer */}
       {mobileOpen && (
-        <div className="fixed inset-0 z-50 flex lg:hidden">
+        <div className="fixed inset-0 z-50 lg:hidden">
           <div
-            className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs"
+            className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs transition-opacity"
             onClick={onCloseMobile}
             aria-hidden="true"
           />
-          <aside className="relative z-10 h-full w-[280px] max-w-[85vw] border-r border-slate-200 shadow-xl dark:border-slate-800">
+          <div className="fixed inset-y-0 left-0 w-72 max-w-[85vw] shadow-2xl">
             {sidebarContent}
-          </aside>
+          </div>
         </div>
       )}
     </>
