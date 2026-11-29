@@ -205,15 +205,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
         {/* Brand Header */}
         <div className="flex items-center justify-between px-1">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#2E7D32] text-white shadow-sm">
-              <Recycle className="h-5 w-5" />
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-100 dark:border-emerald-900/40 p-1.5 shadow-xs">
+              <img
+                src="/assets/ecoloop-icon.png"
+                alt="EcoLoop"
+                className="h-full w-full object-contain"
+              />
             </div>
             <div>
-              <p className="font-display text-lg font-bold leading-tight tracking-tight text-slate-900 dark:text-white">
+              <p className="font-display text-lg font-extrabold leading-tight tracking-tight text-slate-900 dark:text-white">
                 {t.brandName}
               </p>
-              <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                {t.tagline}
+              <p className="text-[11px] font-bold tracking-wider uppercase text-emerald-700 dark:text-emerald-400">
+                BAG IT. BANK IT.
               </p>
             </div>
           </div>

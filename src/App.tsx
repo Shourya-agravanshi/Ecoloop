@@ -242,9 +242,11 @@ export default function App() {
                 <Menu className="h-5 w-5" />
               </button>
               <div className="flex items-center gap-2">
-                <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#2E7D32] text-white">
-                  <Recycle className="h-4 w-4" />
-                </div>
+                <img
+                  src="/assets/ecoloop-icon.png"
+                  alt="EcoLoop"
+                  className="h-7 w-auto object-contain"
+                />
                 <span className="font-display text-base font-bold text-slate-900 dark:text-white">
                   {t.brandName}
                 </span>

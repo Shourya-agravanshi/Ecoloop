@@ -3,7 +3,7 @@ import type { Language } from './types';
 export const TRANSLATIONS: Record<Language, Record<string, string>> = {
   en: {
     brandName: 'EcoLoop',
-    tagline: 'Bag It, Bank It',
+    tagline: 'Bag It. Bank It.',
     roleSwitcherLabel: 'Active Role',
     roleResident: 'Resident',
     roleWorker: 'Informal Worker',

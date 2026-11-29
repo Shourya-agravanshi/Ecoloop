@@ -108,8 +108,12 @@ export const UnifiedLoginPage: React.FC<UnifiedLoginPageProps> = ({
       <header className="border-b border-slate-200 bg-white/90 backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/90">
         <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#2E7D32] text-white shadow-sm">
-              <Recycle className="h-5 w-5" />
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-100 dark:border-emerald-900/40 p-1.5 shadow-xs">
+              <img
+                src="/assets/ecoloop-icon.png"
+                alt="EcoLoop"
+                className="h-full w-full object-contain"
+              />
             </div>
             <div>
               <span className="font-display text-lg font-bold tracking-tight text-slate-900 dark:text-white">
@@ -157,12 +161,16 @@ export const UnifiedLoginPage: React.FC<UnifiedLoginPageProps> = ({
         <div className="w-full max-w-md">
           {/* Card Container */}
           <div className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-xl dark:border-slate-800 dark:bg-slate-900">
-            {/* Top Color Banner */}
-            <div className="bg-gradient-to-r from-emerald-900 via-[#2E7D32] to-teal-900 p-6 text-white text-center">
-              <div className="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-white/15 backdrop-blur-md mb-3 ring-2 ring-white/20">
-                <ShieldCheck className="h-6 w-6 text-emerald-200" />
+            {/* Top Color Banner with Official Logo */}
+            <div className="bg-gradient-to-r from-emerald-950 via-[#1e4620] to-teal-950 p-6 text-white text-center flex flex-col items-center">
+              <div className="inline-flex items-center justify-center rounded-2xl bg-white p-2.5 shadow-md mb-3 ring-2 ring-white/30 max-w-[240px]">
+                <img
+                  src="/assets/ecoloop-logo-cropped.png"
+                  alt="EcoLoop - Bag It. Bank It."
+                  className="h-10 w-auto object-contain"
+                />
               </div>
-              <h1 className="text-2xl font-extrabold tracking-tight">
+              <h1 className="text-xl font-extrabold tracking-tight mt-1">
                 {language === 'hi' ? 'इकोलूप पोर्टल लॉगिन' : 'EcoLoop Portal Login'}
               </h1>
               <p className="mt-1 text-xs text-emerald-100/90 max-w-xs mx-auto">
