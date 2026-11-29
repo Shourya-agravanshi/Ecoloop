@@ -42,6 +42,15 @@ export const DEMO_ACCOUNTS: Record<
     email: 'priya.sharma@example.com',
     phone: '+91 98450 12345',
   },
+  resident: {
+    username: 'resident',
+    passwordHash: 'password', // Demo password
+    role: 'resident',
+    name: 'Priya Sharma',
+    id: 'RES-1042',
+    email: 'priya.sharma@example.com',
+    phone: '+91 98450 12345',
+  },
 };
 
 export interface LoginResult {
