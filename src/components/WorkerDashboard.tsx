@@ -6,6 +6,8 @@ import {
   Camera,
   CheckCircle2,
   Clock,
+  Eye,
+  EyeOff,
   FileCheck,
   FileText,
   Flame,
@@ -20,6 +22,7 @@ import {
   Plus,
   Scale,
   Shield,
+  ShieldCheck,
   Sparkles,
   Star,
   Trophy,
@@ -43,6 +46,7 @@ import { WORKER_WEEKLY_STATS } from '../data/mockData';
 import { TRANSLATIONS } from '../i18n';
 import { authService } from '../services/auth';
 import { store } from '../services/store';
+import { maskAddress, maskEmail, maskPhone } from '../utils/privacy';
 import type {
   Complaint,
   ComplaintStatus,
@@ -89,6 +93,9 @@ export const WorkerDashboard: React.FC<WorkerDashboardProps> = ({
   const [kiosks, setKiosks] = useState<KioskRecord[]>(store.getKiosks());
   const [monthlyStipend, setMonthlyStipend] = useState<number>(workerProfile?.monthlyStipend || 6500);
   const [taskFilter, setTaskFilter] = useState<'all' | 'pending' | 'in_progress' | 'resolved'>('all');
+
+  // Privacy Protection Mode (Masks sensitive resident and personal contact details)
+  const [privacyMaskEnabled, setPrivacyMaskEnabled] = useState<boolean>(true);
 
   // Update Status Modal
   const [selectedTask, setSelectedTask] = useState<Complaint | null>(null);
@@ -396,22 +403,47 @@ export const WorkerDashboard: React.FC<WorkerDashboardProps> = ({
               </p>
             </div>
 
-            {/* Status Filter */}
-            <div className="flex items-center rounded-xl bg-slate-100 p-1 dark:bg-slate-800">
-              {(['all', 'pending', 'in_progress', 'resolved'] as const).map((st) => (
-                <button
-                  key={st}
-                  type="button"
-                  onClick={() => setTaskFilter(st)}
-                  className={`rounded-lg px-2.5 py-1 text-xs font-bold capitalize transition-colors ${
-                    taskFilter === st
-                      ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-white'
-                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-300'
-                  }`}
-                >
-                  {st === 'all' ? 'All' : st.replace('_', ' ')}
-                </button>
-              ))}
+            {/* Status Filter & Privacy Toggle */}
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setPrivacyMaskEnabled(!privacyMaskEnabled)}
+                className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition ${
+                  privacyMaskEnabled
+                    ? 'border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                    : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
+                }`}
+                title="Toggle privacy protection for resident personal data"
+              >
+                {privacyMaskEnabled ? (
+                  <>
+                    <EyeOff className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                    <span>Resident Privacy: Protected</span>
+                  </>
+                ) : (
+                  <>
+                    <Eye className="h-3.5 w-3.5 text-slate-500" />
+                    <span>Resident Privacy: Revealed</span>
+                  </>
+                )}
+              </button>
+
+              <div className="flex items-center rounded-xl bg-slate-100 p-1 dark:bg-slate-800">
+                {(['all', 'pending', 'in_progress', 'resolved'] as const).map((st) => (
+                  <button
+                    key={st}
+                    type="button"
+                    onClick={() => setTaskFilter(st)}
+                    className={`rounded-lg px-2.5 py-1 text-xs font-bold capitalize transition-colors ${
+                      taskFilter === st
+                        ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-white'
+                        : 'text-slate-600 hover:text-slate-900 dark:text-slate-300'
+                    }`}
+                  >
+                    {st === 'all' ? 'All' : st.replace('_', ' ')}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
 
@@ -482,16 +514,26 @@ export const WorkerDashboard: React.FC<WorkerDashboardProps> = ({
                     <div>
                       <span className="font-semibold text-slate-500">Resident:</span>{' '}
                       <span className="font-bold text-slate-800 dark:text-slate-200">
-                        {task.residentName}
+                        {privacyMaskEnabled
+                          ? `${task.residentName.split(' ')[0]} •••`
+                          : task.residentName}
                       </span>
                     </div>
                     <div>
                       <span className="font-semibold text-slate-500">Location:</span>{' '}
-                      <span className="text-slate-700 dark:text-slate-300">{task.residentAddress}</span>
+                      <span className="text-slate-700 dark:text-slate-300">
+                        {privacyMaskEnabled
+                          ? maskAddress(task.residentAddress, task.ward)
+                          : task.residentAddress}
+                      </span>
                     </div>
                     <div>
                       <span className="font-semibold text-slate-500">Contact:</span>{' '}
-                      <span className="text-slate-700 dark:text-slate-300">{task.residentPhone}</span>
+                      <span className="font-mono text-slate-700 dark:text-slate-300">
+                        {privacyMaskEnabled
+                          ? maskPhone(task.residentPhone)
+                          : task.residentPhone}
+                      </span>
                     </div>
                   </div>
 
@@ -872,11 +914,15 @@ export const WorkerDashboard: React.FC<WorkerDashboardProps> = ({
               <div className="mt-6 grid grid-cols-2 gap-4 border-t border-emerald-200/80 pt-4 text-xs dark:border-emerald-900/60">
                 <div>
                   <span className="text-slate-500 dark:text-slate-400">Registered Phone:</span>
-                  <p className="font-bold text-slate-900 dark:text-white">{workerProfile?.phone}</p>
+                  <p className="font-mono font-bold text-slate-900 dark:text-white">
+                    {privacyMaskEnabled ? maskPhone(workerProfile?.phone) : workerProfile?.phone}
+                  </p>
                 </div>
                 <div>
                   <span className="text-slate-500 dark:text-slate-400">Official Email:</span>
-                  <p className="font-bold text-slate-900 dark:text-white">{workerProfile?.email}</p>
+                  <p className="font-mono font-bold text-slate-900 dark:text-white">
+                    {privacyMaskEnabled ? maskEmail(workerProfile?.email) : workerProfile?.email}
+                  </p>
                 </div>
                 <div>
                   <span className="text-slate-500 dark:text-slate-400">Partner Since:</span>
@@ -884,7 +930,7 @@ export const WorkerDashboard: React.FC<WorkerDashboardProps> = ({
                 </div>
                 <div>
                   <span className="text-slate-500 dark:text-slate-400">Operational Status:</span>
-                  <p className="font-bold text-[#2E7D32] dark:text-emerald-400">Verified & Active</p>
+                  <p className="font-bold text-[#2E7D32] dark:text-emerald-400">Verified &amp; Active</p>
                 </div>
               </div>
             </div>

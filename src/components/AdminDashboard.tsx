@@ -8,6 +8,8 @@ import {
   ChevronDown,
   Clock,
   ExternalLink,
+  Eye,
+  EyeOff,
   FileCheck,
   Filter,
   Layers,
@@ -57,6 +59,7 @@ import {
 import { TRANSLATIONS } from '../i18n';
 import { store } from '../services/store';
 import { RecyclingVerificationModal } from './RecyclingVerificationModal';
+import { maskAddress, maskApartment, maskEmail, maskPhone } from '../utils/privacy';
 import type {
   CertificateRecord,
   Complaint,
@@ -111,6 +114,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [kioskFilter, setKioskFilter] = useState<'all' | 'online' | 'offline'>('all');
   const [complaintStatusFilter, setComplaintStatusFilter] = useState<'all' | ComplaintStatus>('all');
   const [complaintSearch, setComplaintSearch] = useState('');
+
+  // Privacy Protection Mode (Masks sensitive user personal info under DPDP compliance)
+  const [privacyMaskEnabled, setPrivacyMaskEnabled] = useState<boolean>(true);
 
   // Modals & Drawers
   const [assignModalComplaint, setAssignModalComplaint] = useState<Complaint | null>(null);
@@ -499,8 +505,31 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </p>
         </div>
 
-        {/* Global Action / Settings Quick Link */}
-        <div className="flex items-center gap-2">
+        {/* Global Action / Privacy & Settings Quick Links */}
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setPrivacyMaskEnabled(!privacyMaskEnabled)}
+            className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-bold transition shadow-2xs ${
+              privacyMaskEnabled
+                ? 'border-indigo-300 bg-indigo-50 text-indigo-900 dark:border-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-200'
+                : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800'
+            }`}
+            title="Toggle privacy protection for user phone, email, and exact residence address"
+          >
+            {privacyMaskEnabled ? (
+              <>
+                <EyeOff className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+                <span>Privacy Mode: Active</span>
+              </>
+            ) : (
+              <>
+                <Eye className="h-4 w-4 text-slate-500" />
+                <span>Privacy Mode: Off</span>
+              </>
+            )}
+          </button>
+
           <button
             type="button"
             onClick={() => setActiveTab('settings')}
@@ -1378,10 +1407,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       </td>
                       <td className="px-4 py-3.5">
                         <p className="font-semibold text-slate-900 dark:text-white">
-                          {c.residentName}
+                          {privacyMaskEnabled
+                            ? `${c.residentName.split(' ')[0]} •••`
+                            : c.residentName}
                         </p>
                         <p className="text-xs text-slate-500 dark:text-slate-400">
-                          {c.residentAddress}
+                          {privacyMaskEnabled
+                            ? maskAddress(c.residentAddress, c.ward)
+                            : c.residentAddress}
                         </p>
                       </td>
                       <td className="px-4 py-3.5">
@@ -1487,18 +1520,33 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     className="transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/50"
                   >
                     <td className="py-3.5 pr-4">
-                      <p className="font-bold text-slate-900 dark:text-white">{r.name}</p>
+                      <p className="font-bold text-slate-900 dark:text-white">
+                        {privacyMaskEnabled
+                          ? `${r.name.split(' ')[0]} ${r.name.split(' ').slice(1).map(() => '•••').join(' ')}`
+                          : r.name}
+                      </p>
                       <p className="font-mono text-xs text-slate-500 dark:text-slate-400">
-                        {r.id} · user: <span className="font-semibold">{r.username}</span>
+                        {r.id} · user:{' '}
+                        <span className="font-semibold">
+                          {privacyMaskEnabled
+                            ? `${r.username.slice(0, 2)}•••`
+                            : r.username}
+                        </span>
                       </p>
                     </td>
                     <td className="px-4 py-3.5">
                       <p className="font-medium text-slate-900 dark:text-white">{r.ward}</p>
-                      <p className="text-xs text-slate-500 dark:text-slate-400">{r.address}</p>
+                      <p className="text-xs text-slate-500 dark:text-slate-400">
+                        {privacyMaskEnabled
+                          ? maskAddress(r.address, r.ward)
+                          : r.address}
+                      </p>
                     </td>
-                    <td className="px-4 py-3.5 text-xs text-slate-600 dark:text-slate-300">
-                      <div>{r.phone}</div>
-                      <div className="text-slate-400">{r.email}</div>
+                    <td className="px-4 py-3.5 text-xs text-slate-600 dark:text-slate-300 font-mono">
+                      <div>{privacyMaskEnabled ? maskPhone(r.phone) : r.phone}</div>
+                      <div className="text-slate-400">
+                        {privacyMaskEnabled ? maskEmail(r.email) : r.email}
+                      </div>
                     </td>
                     <td className="font-mono-num px-4 py-3.5 text-right font-bold text-slate-900 dark:text-white">
                       {r.totalDeposits}
@@ -1576,9 +1624,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       </span>
                       <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{w.zone}</p>
                     </td>
-                    <td className="px-4 py-3.5 text-xs text-slate-600 dark:text-slate-300">
-                      <div>{w.phone}</div>
-                      <div className="text-slate-400">{w.email}</div>
+                    <td className="px-4 py-3.5 text-xs text-slate-600 dark:text-slate-300 font-mono">
+                      <div>{privacyMaskEnabled ? maskPhone(w.phone) : w.phone}</div>
+                      <div className="text-slate-400">
+                        {privacyMaskEnabled ? maskEmail(w.email) : w.email}
+                      </div>
                     </td>
                     <td className="font-mono-num px-4 py-3.5 text-right font-bold text-amber-600 dark:text-amber-400">
                       {w.assignedTasksCount}
@@ -1852,7 +1902,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       </td>
                       <td className="py-3 px-4">
                         <p className="font-bold text-slate-900 dark:text-white">
-                          {entry.name}
+                          {privacyMaskEnabled
+                            ? `${entry.name.split(' ')[0]} •••`
+                            : entry.name}
                         </p>
                         <p className="text-[10px] text-slate-400 font-mono">{entry.residentId}</p>
                       </td>
@@ -1860,7 +1912,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         <p className="text-slate-700 dark:text-slate-300 font-medium">
                           {entry.society}
                         </p>
-                        <p className="text-[11px] text-slate-400">{entry.flatNumber}</p>
+                        <p className="text-[11px] text-slate-400">
+                          {privacyMaskEnabled ? maskApartment(entry.flatNumber) : entry.flatNumber}
+                        </p>
                       </td>
                       <td className="py-3 px-4 text-center font-mono font-bold text-slate-700 dark:text-slate-300">
                         {entry.totalKg} kg
@@ -1979,10 +2033,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     <tr key={record.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
                       <td className="py-3 px-4">
                         <p className="font-bold text-slate-900 dark:text-white">
-                          {record.residentName}
+                          {privacyMaskEnabled
+                            ? `${record.residentName.split(' ')[0]} •••`
+                            : record.residentName}
                         </p>
                         <p className="text-[11px] text-slate-400">
-                          {record.flatNumber} · {record.society}
+                          {privacyMaskEnabled
+                            ? `${maskApartment(record.flatNumber)} · ${record.society}`
+                            : `${record.flatNumber} · ${record.society}`}
                         </p>
                       </td>
                       <td className="py-3 px-4">
@@ -2325,16 +2383,27 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <div>
                   <span className="text-slate-500">Resident:</span>
                   <p className="font-semibold text-slate-900 dark:text-white">
-                    {detailComplaint.residentName} ({detailComplaint.residentId})
+                    {privacyMaskEnabled
+                      ? `${detailComplaint.residentName.split(' ')[0]} •••`
+                      : detailComplaint.residentName}{' '}
+                    ({detailComplaint.residentId})
                   </p>
-                  <p className="text-slate-500">{detailComplaint.residentPhone}</p>
+                  <p className="font-mono text-slate-500">
+                    {privacyMaskEnabled
+                      ? maskPhone(detailComplaint.residentPhone)
+                      : detailComplaint.residentPhone}
+                  </p>
                 </div>
                 <div>
                   <span className="text-slate-500">Location:</span>
                   <p className="font-semibold text-slate-900 dark:text-white">
                     {detailComplaint.ward}
                   </p>
-                  <p className="text-slate-500">{detailComplaint.residentAddress}</p>
+                  <p className="text-slate-500">
+                    {privacyMaskEnabled
+                      ? maskAddress(detailComplaint.residentAddress, detailComplaint.ward)
+                      : detailComplaint.residentAddress}
+                  </p>
                 </div>
               </div>
 
