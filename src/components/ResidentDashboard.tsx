@@ -134,8 +134,8 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
   const [rewardsModalOpen, setRewardsModalOpen] = useState(false);
 
   // Wallet & Deposit state
-  const [walletBalance, setWalletBalance] = useState<number>(profile?.walletBalance || 1485.5);
-  const [lifetimeEarnings, setLifetimeEarnings] = useState<number>(profile?.lifetimeEarnings || 6840.0);
+  const [walletBalance, setWalletBalance] = useState<number>(profile?.walletBalance ?? 955.8);
+  const [lifetimeEarnings, setLifetimeEarnings] = useState<number>(profile?.lifetimeEarnings ?? 955.8);
   const [bagFilter, setBagFilter] = useState<'all' | BagColor>('all');
 
   // UPI Modal state
@@ -466,6 +466,9 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
                   <p className="font-mono-num text-lg font-bold">
                     ₹{lifetimeEarnings.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                   </p>
+                  <p className="text-[10px] text-emerald-100/90 font-medium">
+                    84.2 kg Green (@ ₹3) + 58.6 kg Blue (@ ₹12)
+                  </p>
                 </div>
                 <button
                   type="button"
@@ -489,7 +492,7 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
                 </div>
                 <div className="mt-3">
                   <p className="font-mono-num text-3xl font-bold text-slate-900 dark:text-white">
-                    142.8 kg
+                    {profile.totalKgRecycled || 142.8} kg
                   </p>
                   <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
                     84.2 kg Green · 58.6 kg Blue
@@ -504,10 +507,10 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
                 </div>
                 <div className="mt-3">
                   <p className="font-mono-num text-3xl font-bold text-slate-900 dark:text-white">
-                    88.4%
+                    {(RESIDENT_8WEEK_PURITY.reduce((acc, curr) => acc + curr.purity, 0) / RESIDENT_8WEEK_PURITY.length).toFixed(1)}%
                   </p>
                   <p className="mt-1 text-xs font-medium text-[#2E7D32] dark:text-emerald-400">
-                    +14% vs last month
+                    100% full payout band (90%+ target exceeded)
                   </p>
                 </div>
               </div>
@@ -603,7 +606,7 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
                   </p>
                 </div>
                 <span className="font-mono-num text-sm font-semibold text-[#2E7D32] dark:text-emerald-400">
-                  Week 8: 95%
+                  Week 8: {RESIDENT_8WEEK_PURITY[RESIDENT_8WEEK_PURITY.length - 1]?.purity || 96}%
                 </span>
               </div>
 

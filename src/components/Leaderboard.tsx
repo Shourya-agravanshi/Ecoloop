@@ -226,7 +226,7 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
 
       {/* Current Resident Standing Card */}
       {userEntry && (
-        <div className="bg-gradient-to-r from-emerald-50 via-teal-50 to-amber-50 dark:from-slate-900 dark:via-slate-900 dark:to-emerald-950/40 border-2 border-emerald-500/40 dark:border-emerald-500/30 rounded-2xl p-5 shadow-sm">
+        <div className="bg-emerald-50/70 dark:bg-slate-900 border-2 border-emerald-500/40 dark:border-emerald-600/40 rounded-2xl p-5 shadow-sm">
           <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
             <div className="flex items-center gap-4">
               <div className="relative">
@@ -251,7 +251,7 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
                     You
                   </span>
                 </div>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
+                <p className="text-xs text-slate-600 dark:text-slate-300 font-medium">
                   {userEntry.society} · {userEntry.flatNumber}
                 </p>
                 <div className="mt-1 flex items-center gap-3 text-xs">
@@ -259,7 +259,7 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
                     ★ {userEntry.points} {period} pts
                   </span>
                   <span className="text-slate-400">|</span>
-                  <span className="text-slate-600 dark:text-slate-300">
+                  <span className="text-slate-700 dark:text-slate-200 font-medium">
                     ♻ {userEntry.totalKg} kg Recycled
                   </span>
                   <span className="text-slate-400">|</span>
@@ -271,11 +271,11 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
             </div>
 
             {/* Next Rank Motivation Pill */}
-            <div className="w-full sm:w-auto p-3.5 bg-white dark:bg-slate-950/90 rounded-xl border border-slate-200 dark:border-slate-800 flex items-center justify-between sm:justify-start gap-4 shadow-sm">
+            <div className="w-full sm:w-auto p-3.5 bg-white dark:bg-slate-800/90 rounded-xl border border-slate-200 dark:border-slate-700 flex items-center justify-between sm:justify-start gap-4 shadow-sm">
               <div className="flex items-center gap-2">
                 <Target className="h-5 w-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
                 <div>
-                  <span className="text-[10px] font-bold uppercase text-slate-400 block">
+                  <span className="text-[10px] font-bold uppercase text-slate-500 dark:text-slate-400 block">
                     Next Ranking Milestone
                   </span>
                   {userEntry.rank === 1 ? (
@@ -299,7 +299,7 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2 items-end">
         {/* 2nd Place: Silver (Order on mobile: 2nd, but in standard podium: 2, 1, 3) */}
         {top2 && (
-          <div className="order-2 md:order-1 relative p-6 bg-gradient-to-b from-slate-100 to-white dark:from-slate-800/90 dark:via-slate-900 dark:to-slate-900 border-2 border-slate-300 dark:border-slate-700/80 rounded-3xl shadow-md text-center flex flex-col items-center">
+          <div className="order-2 md:order-1 relative p-6 bg-slate-50 dark:bg-slate-900 border-2 border-slate-300 dark:border-slate-700 rounded-3xl shadow-md text-center flex flex-col items-center">
             <div className="absolute -top-4 px-3 py-1 bg-slate-300 dark:bg-slate-800 dark:border dark:border-slate-700 text-slate-800 dark:text-slate-200 rounded-full text-xs font-extrabold shadow flex items-center gap-1">
               <Medal className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" />
               <span>🥈 2nd Position · Silver</span>
@@ -315,21 +315,21 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
             <h3 className="mt-3 text-base font-bold text-slate-900 dark:text-white line-clamp-1">
               {top2.name} {top2.residentId === currentResidentId && '(You)'}
             </h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400 line-clamp-1">
+            <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-1 font-medium">
               {top2.society}
             </p>
-            <div className="mt-3 w-full py-2 bg-slate-50 dark:bg-slate-800/90 rounded-xl border border-slate-200 dark:border-slate-700">
-              <span className="text-lg font-extrabold text-slate-700 dark:text-slate-100 font-mono">
+            <div className="mt-3 w-full py-2.5 bg-slate-200/80 dark:bg-slate-800/90 rounded-xl border border-slate-300 dark:border-slate-700">
+              <span className="text-lg font-extrabold text-slate-800 dark:text-slate-100 font-mono">
                 {top2.points} pts
               </span>
-              <p className="text-[11px] text-slate-400">{top2.totalKg} kg Recycled</p>
+              <p className="text-[11px] text-slate-600 dark:text-slate-400 font-medium">{top2.totalKg} kg Recycled</p>
             </div>
           </div>
         )}
 
         {/* 1st Place: Gold Champion */}
         {top1 && (
-          <div className="order-1 md:order-2 relative p-7 bg-gradient-to-b from-amber-50 via-white to-amber-50/50 dark:from-amber-950/30 dark:via-slate-900 dark:to-slate-900 border-2 border-amber-400 dark:border-amber-500/60 rounded-3xl shadow-xl text-center flex flex-col items-center md:-translate-y-2">
+          <div className="order-1 md:order-2 relative p-7 bg-amber-50/70 dark:bg-slate-900 border-2 border-amber-400 dark:border-amber-500/70 rounded-3xl shadow-xl text-center flex flex-col items-center md:-translate-y-2">
             <div className="absolute -top-5 px-4 py-1.5 bg-gradient-to-r from-amber-500 to-yellow-500 text-white rounded-full text-xs font-extrabold shadow-lg flex items-center gap-1.5">
               <Crown className="h-4 w-4 text-white" />
               <span>🥇 1st Position · Society Champion</span>
@@ -350,14 +350,14 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
             <h3 className="mt-3 text-lg font-extrabold text-slate-900 dark:text-white line-clamp-1">
               {top1.name} {top1.residentId === currentResidentId && '(You)'}
             </h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400 font-medium line-clamp-1">
+            <p className="text-xs text-slate-600 dark:text-slate-300 font-medium line-clamp-1">
               {top1.society}
             </p>
-            <div className="mt-3 w-full py-2.5 bg-amber-100/60 dark:bg-amber-950/40 rounded-xl border border-amber-300 dark:border-amber-800/80">
-              <span className="text-xl font-extrabold text-amber-700 dark:text-amber-300 font-mono">
+            <div className="mt-3 w-full py-2.5 bg-amber-100/80 dark:bg-amber-950/70 rounded-xl border border-amber-300 dark:border-amber-700/80">
+              <span className="text-xl font-extrabold text-amber-800 dark:text-amber-300 font-mono">
                 {top1.points} pts
               </span>
-              <p className="text-[11px] text-amber-800/70 dark:text-amber-400/90 font-semibold">
+              <p className="text-[11px] text-amber-900/80 dark:text-amber-300/90 font-semibold">
                 {top1.totalKg} kg Recycled · 🔥 {top1.weeklyStreak} Wks
               </p>
             </div>
@@ -366,7 +366,7 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
 
         {/* 3rd Place: Bronze */}
         {top3 && (
-          <div className="order-3 relative p-6 bg-gradient-to-b from-amber-50/30 to-white dark:from-amber-950/20 dark:via-slate-900 dark:to-slate-900 border-2 border-amber-600/30 dark:border-amber-700/50 rounded-3xl shadow-md text-center flex flex-col items-center">
+          <div className="order-3 relative p-6 bg-amber-50/40 dark:bg-slate-900 border-2 border-amber-600/40 dark:border-amber-700/60 rounded-3xl shadow-md text-center flex flex-col items-center">
             <div className="absolute -top-4 px-3 py-1 bg-amber-700 text-white rounded-full text-xs font-extrabold shadow flex items-center gap-1">
               <Medal className="h-3.5 w-3.5 text-amber-200" />
               <span>🥉 3rd Position · Bronze</span>
@@ -382,14 +382,14 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
             <h3 className="mt-3 text-base font-bold text-slate-900 dark:text-white line-clamp-1">
               {top3.name} {top3.residentId === currentResidentId && '(You)'}
             </h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400 line-clamp-1">
+            <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-1 font-medium">
               {top3.society}
             </p>
-            <div className="mt-3 w-full py-2 bg-slate-50 dark:bg-slate-800/90 rounded-xl border border-slate-200 dark:border-slate-700">
+            <div className="mt-3 w-full py-2.5 bg-amber-100/50 dark:bg-slate-800/90 rounded-xl border border-amber-200 dark:border-slate-700">
               <span className="text-lg font-extrabold text-amber-800 dark:text-amber-400 font-mono">
                 {top3.points} pts
               </span>
-              <p className="text-[11px] text-slate-400">{top3.totalKg} kg Recycled</p>
+              <p className="text-[11px] text-slate-600 dark:text-slate-400 font-medium">{top3.totalKg} kg Recycled</p>
             </div>
           </div>
         )}
