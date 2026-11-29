@@ -1,8 +1,10 @@
 import React from 'react';
 import {
+  Award,
   Bell,
   Camera,
   CheckCircle2,
+  Gift,
   HelpCircle,
   Home,
   IndianRupee,
@@ -13,9 +15,11 @@ import {
   Moon,
   Package,
   Recycle,
+  Scale,
   Settings,
   ShieldCheck,
   Sun,
+  Trophy,
   Truck,
   User,
   Users,
@@ -85,6 +89,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
       page: 'admin' as PageId,
     },
     {
+      id: 'gamification',
+      label: 'Points & Leaderboard Config',
+      icon: <Trophy className="h-4 w-4 shrink-0" />,
+      page: 'admin' as PageId,
+    },
+    {
       id: 'settings',
       label: 'System Data & Controls',
       icon: <Settings className="h-4 w-4 shrink-0" />,
@@ -112,6 +122,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
       page: 'worker' as PageId,
     },
     {
+      id: 'verify',
+      label: 'Verify Recycling & Points',
+      icon: <Scale className="h-4 w-4 shrink-0" />,
+      page: 'worker' as PageId,
+    },
+    {
       id: 'earnings',
       label: 'Earnings & Commission',
       icon: <IndianRupee className="h-4 w-4 shrink-0" />,
@@ -130,6 +146,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
       id: 'overview',
       label: 'Wallet & Waste Insights',
       icon: <Wallet className="h-4 w-4 shrink-0" />,
+      page: 'resident' as PageId,
+    },
+    {
+      id: 'leaderboard',
+      label: 'Leaderboard & Rewards',
+      icon: <Trophy className="h-4 w-4 shrink-0" />,
       page: 'resident' as PageId,
     },
     {

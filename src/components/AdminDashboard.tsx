@@ -20,12 +20,16 @@ import {
   Settings,
   ShieldCheck,
   Trash2,
+  Trophy,
   Truck,
   UserCheck,
   UserPlus,
   Users,
   Wifi,
   WifiOff,
+  Scale,
+  Sparkles,
+  Gift,
   X,
   XCircle,
 } from 'lucide-react';
@@ -52,6 +56,7 @@ import {
 import { TRANSLATIONS } from '../i18n';
 import { store } from '../services/store';
 import type {
+  CertificateRecord,
   Complaint,
   ComplaintCategory,
   ComplaintPriority,
@@ -59,7 +64,14 @@ import type {
   FlaggedBagRecord,
   KioskRecord,
   Language,
+  LeaderboardEntry,
+  LeaderboardPeriod,
+  PointsRuleConfig,
+  RecyclingActivityType,
+  RecyclingVerificationRecord,
+  RedeemableReward,
   ResidentProfile,
+  RewardRedemption,
   WorkerProfile,
   WorkerRoleType,
 } from '../types';
@@ -67,8 +79,8 @@ import type {
 interface AdminDashboardProps {
   language: Language;
   darkMode: boolean;
-  activeSubTab?: 'overview' | 'complaints' | 'residents' | 'workers' | 'settings';
-  onSubTabChange?: (tab: 'overview' | 'complaints' | 'residents' | 'workers' | 'settings') => void;
+  activeSubTab?: 'overview' | 'complaints' | 'residents' | 'workers' | 'gamification' | 'settings';
+  onSubTabChange?: (tab: 'overview' | 'complaints' | 'residents' | 'workers' | 'gamification' | 'settings') => void;
 }
 
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({
@@ -78,10 +90,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   onSubTabChange,
 }) => {
   const t = TRANSLATIONS[language];
-  const [internalTab, setInternalTab] = useState<'overview' | 'complaints' | 'residents' | 'workers' | 'settings'>('overview');
+  const [internalTab, setInternalTab] = useState<'overview' | 'complaints' | 'residents' | 'workers' | 'gamification' | 'settings'>('overview');
   const activeTab = externalSubTab || internalTab;
 
-  const setActiveTab = (tab: 'overview' | 'complaints' | 'residents' | 'workers' | 'settings') => {
+  const setActiveTab = (tab: 'overview' | 'complaints' | 'residents' | 'workers' | 'gamification' | 'settings') => {
     setInternalTab(tab);
     if (onSubTabChange) onSubTabChange(tab);
   };
@@ -138,6 +150,44 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setTimeout(() => setFeedbackToast(null), 3500);
   };
 
+  // Gamification & Points Configuration State
+  const [pointsConfig, setPointsConfig] = useState<PointsRuleConfig[]>(store.getPointsConfig());
+  const [editingRuleActivity, setEditingRuleActivity] = useState<RecyclingActivityType | null>(null);
+  const [editingRulePoints, setEditingRulePoints] = useState<number>(20);
+  const [certificates, setCertificates] = useState<CertificateRecord[]>(store.getAllCertificates());
+  const [verifications, setVerifications] = useState<RecyclingVerificationRecord[]>(store.getVerifications());
+  const [redemptions, setRedemptions] = useState<RewardRedemption[]>(store.getRedemptions());
+  const [adminLeaderboardPeriod, setAdminLeaderboardPeriod] = useState<LeaderboardPeriod>('monthly');
+  const [adminLeaderboard, setAdminLeaderboard] = useState<LeaderboardEntry[]>(
+    store.getLeaderboard('monthly')
+  );
+
+  // Issue Certificate Modal state
+  const [showIssueCertModal, setShowIssueCertModal] = useState(false);
+  const [issueCertForm, setIssueCertForm] = useState({
+    recipientId: residents[0]?.id || 'RES-1042',
+    periodType: 'monthly' as 'monthly' | 'yearly' | 'special',
+    title: 'Star Recycler of the Month',
+    description: 'Awarded for extraordinary dedication to residential waste segregation and recycling contributions.',
+    period: 'November 2026',
+    verifiedBy: 'Indiranagar Ward 14 Sustainability Board & BBMP',
+    badgeType: 'gold' as 'gold' | 'silver' | 'bronze' | 'green',
+  });
+
+  const handleUpdateRulePoints = (activity: RecyclingActivityType, pts: number) => {
+    store.updateSinglePointRule(activity, pts);
+    setPointsConfig(store.getPointsConfig());
+    setEditingRuleActivity(null);
+    showToast(`Updated point rate for ${activity} to ${pts} points.`);
+  };
+
+  const handleIssueCertificateSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cert = store.issueCertificate(issueCertForm);
+    setShowIssueCertModal(false);
+    showToast(`🏆 Official Certificate "${cert.title}" successfully conferred to ${cert.recipientName}!`);
+  };
+
   useEffect(() => {
     const unsubscribe = store.subscribe(() => {
       setResidents(store.getResidents());
@@ -145,9 +195,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       setComplaints(store.getComplaints());
       setKiosks(store.getKiosks());
       setFlaggedBags(store.getFlaggedBags());
+      setPointsConfig(store.getPointsConfig());
+      setCertificates(store.getAllCertificates());
+      setVerifications(store.getVerifications());
+      setRedemptions(store.getRedemptions());
+      setAdminLeaderboard(store.getLeaderboard(adminLeaderboardPeriod));
     });
     return unsubscribe;
-  }, []);
+  }, [adminLeaderboardPeriod]);
 
   // Summary Metrics
   const totalResidents = residents.length;
@@ -536,6 +591,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           >
             <Truck className="h-4 w-4" />
             <span>Manage Workers ({totalWorkers})</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('gamification')}
+            className={`flex items-center gap-2 border-b-2 pb-3 transition-colors whitespace-nowrap ${
+              activeTab === 'gamification'
+                ? 'border-[#2E7D32] text-[#2E7D32] dark:border-emerald-400 dark:text-emerald-400'
+                : 'border-transparent text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
+            }`}
+          >
+            <Trophy className="h-4 w-4 text-amber-500" />
+            <span>Points & Leaderboards</span>
           </button>
 
           <button
@@ -1340,6 +1408,336 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         </section>
       )}
 
+      {/* ===================== TAB: GAMIFICATION & POINTS CONFIG ===================== */}
+      {activeTab === 'gamification' && (
+        <div className="space-y-6">
+          {/* Header Banner */}
+          <div className="rounded-3xl border border-slate-200 bg-gradient-to-r from-emerald-850 via-teal-900 to-slate-900 p-6 text-white shadow-xl sm:p-8">
+            <div className="flex flex-col gap-6 md:flex-row md:items-center md:justify-between">
+              <div className="space-y-2 max-w-xl">
+                <div className="inline-flex items-center gap-2 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold text-emerald-200">
+                  <Trophy className="h-3.5 w-3.5 text-amber-300" />
+                  <span>Pilot Municipal Sustainability Engine</span>
+                </div>
+                <h2 className="text-2xl font-extrabold tracking-tight">
+                  Points Configuration & Community Awards
+                </h2>
+                <p className="text-xs text-emerald-100/90 leading-relaxed sm:text-sm">
+                  Modify reward point rates per kg for dry recyclables, issue society certificates of appreciation,
+                  and monitor resident rankings across all ward societies.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => setShowIssueCertModal(true)}
+                  className="flex items-center justify-center gap-2 rounded-2xl bg-amber-500 px-5 py-3 text-xs font-extrabold text-white shadow-lg transition hover:bg-amber-600 shrink-0"
+                >
+                  <Award className="h-4 w-4" />
+                  <span>Confer Certificate</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Quick Metrics */}
+            <div className="mt-8 grid grid-cols-1 gap-4 border-t border-emerald-700/50 pt-6 sm:grid-cols-4">
+              <div className="rounded-2xl bg-white/10 p-4 backdrop-blur-sm">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-200 block">
+                  Active Points Rules
+                </span>
+                <span className="text-2xl font-extrabold font-mono text-white mt-1 block">
+                  {pointsConfig.length} Activities
+                </span>
+              </div>
+              <div className="rounded-2xl bg-white/10 p-4 backdrop-blur-sm">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-200 block">
+                  Total Points Awarded
+                </span>
+                <span className="text-2xl font-extrabold font-mono text-amber-300 mt-1 block">
+                  ★ {residents.reduce((sum, r) => sum + (r.pointsAllTime || 0), 0)} pts
+                </span>
+              </div>
+              <div className="rounded-2xl bg-white/10 p-4 backdrop-blur-sm">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-200 block">
+                  Verified Waste Diverted
+                </span>
+                <span className="text-2xl font-extrabold font-mono text-white mt-1 block">
+                  {residents.reduce((sum, r) => sum + (r.totalKgRecycled || 0), 0).toFixed(1)} kg
+                </span>
+              </div>
+              <div className="rounded-2xl bg-white/10 p-4 backdrop-blur-sm">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-200 block">
+                  Certificates Issued
+                </span>
+                <span className="text-2xl font-extrabold font-mono text-emerald-300 mt-1 block">
+                  {certificates.length} Honors
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* Section 1: Configurable Points Table */}
+          <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900 shadow-sm">
+            <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <h3 className="font-display text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                  <Scale className="h-5 w-5 text-emerald-600" />
+                  Activity Points Rates (Admins Can Modify)
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Points awarded to residents after an authorized worker or administrator verifies the collection
+                </p>
+              </div>
+              <span className="text-[11px] font-mono text-emerald-600 font-semibold bg-emerald-50 dark:bg-emerald-950/40 px-2.5 py-1 rounded-lg">
+                Click 'Edit Rate' to change point values
+              </span>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-400">
+                    <th className="py-3 px-4">Recycling Activity / Material</th>
+                    <th className="py-3 px-4">Unit of Measure</th>
+                    <th className="py-3 px-4 text-center">Current Points Rate</th>
+                    <th className="py-3 px-4">Description</th>
+                    <th className="py-3 px-4 text-right">Admin Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-700/60 text-xs">
+                  {pointsConfig.map((rule) => {
+                    const isEditing = editingRuleActivity === rule.activity;
+                    return (
+                      <tr key={rule.activity} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
+                        <td className="py-3 px-4">
+                          <p className="font-bold text-slate-900 dark:text-white">
+                            {rule.labelEn}
+                          </p>
+                          <p className="text-[11px] text-slate-400">{rule.labelHi}</p>
+                        </td>
+                        <td className="py-3 px-4">
+                          <span className="inline-block rounded-md bg-slate-100 dark:bg-slate-800 px-2 py-0.5 font-bold uppercase text-slate-700 dark:text-slate-300 text-[10px]">
+                            {rule.unit === 'kg' ? 'Per Kilogram (kg)' : rule.unit === 'event' ? 'Per Verified Event' : 'Bonus'}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 text-center font-mono">
+                          {isEditing ? (
+                            <div className="inline-flex items-center gap-1">
+                              <input
+                                type="number"
+                                min="1"
+                                max="500"
+                                value={editingRulePoints}
+                                onChange={(e) => setEditingRulePoints(Number(e.target.value))}
+                                className="w-16 px-2 py-1 text-center font-bold font-mono text-xs border border-emerald-500 rounded bg-emerald-50 dark:bg-slate-800 text-slate-900 dark:text-white"
+                              />
+                              <span className="text-xs font-bold text-slate-400">pts</span>
+                            </div>
+                          ) : (
+                            <span className="text-sm font-extrabold text-emerald-600 dark:text-emerald-400">
+                              +{rule.pointsPerUnit} pts
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-3 px-4 text-slate-600 dark:text-slate-300 max-w-xs">
+                          {rule.description}
+                        </td>
+                        <td className="py-3 px-4 text-right">
+                          {isEditing ? (
+                            <div className="flex items-center justify-end gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => handleUpdateRulePoints(rule.activity, editingRulePoints)}
+                                className="px-3 py-1 bg-emerald-600 text-white rounded-lg text-xs font-bold hover:bg-emerald-700 transition"
+                              >
+                                Save
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setEditingRuleActivity(null)}
+                                className="px-2.5 py-1 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 rounded-lg text-xs hover:bg-slate-200 transition"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingRuleActivity(rule.activity);
+                                setEditingRulePoints(rule.pointsPerUnit);
+                              }}
+                              className="px-3 py-1 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 rounded-lg text-xs font-semibold transition"
+                            >
+                              Edit Rate
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          {/* Section 2: Society Leaderboards Preview */}
+          <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900 shadow-sm">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <h3 className="font-display text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                  <Trophy className="h-5 w-5 text-amber-500" />
+                  Live Society Leaderboards (Pilot Standings)
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Real-time ranking of residents based on verified contributions
+                </p>
+              </div>
+
+              <div className="inline-flex p-1 bg-slate-100 dark:bg-slate-800 rounded-xl">
+                {(['weekly', 'monthly', 'annual', 'all_time'] as LeaderboardPeriod[]).map((p) => (
+                  <button
+                    key={p}
+                    onClick={() => {
+                      setAdminLeaderboardPeriod(p);
+                      setAdminLeaderboard(store.getLeaderboard(p));
+                    }}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold capitalize transition ${
+                      adminLeaderboardPeriod === p
+                        ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-900 dark:text-white'
+                        : 'text-slate-500 hover:text-slate-800 dark:text-slate-400'
+                    }`}
+                  >
+                    {p.replace('_', ' ')}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-400">
+                    <th className="py-3 px-4 text-center w-14">Rank</th>
+                    <th className="py-3 px-4">Resident</th>
+                    <th className="py-3 px-4">Society / Apartment</th>
+                    <th className="py-3 px-4 text-center">Recycled (kg)</th>
+                    <th className="py-3 px-4 text-center">Streak</th>
+                    <th className="py-3 px-4 text-right">Points ({adminLeaderboardPeriod})</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-700/60 text-xs">
+                  {adminLeaderboard.map((entry) => (
+                    <tr key={entry.residentId} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
+                      <td className="py-3 px-4 text-center font-bold">
+                        {entry.rank === 1 ? (
+                          <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-amber-400 text-white font-extrabold text-[11px]">
+                            1
+                          </span>
+                        ) : entry.rank === 2 ? (
+                          <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-slate-300 text-slate-800 font-extrabold text-[11px]">
+                            2
+                          </span>
+                        ) : entry.rank === 3 ? (
+                          <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-amber-700 text-white font-extrabold text-[11px]">
+                            3
+                          </span>
+                        ) : (
+                          <span className="font-mono text-slate-400">#{entry.rank}</span>
+                        )}
+                      </td>
+                      <td className="py-3 px-4">
+                        <p className="font-bold text-slate-900 dark:text-white">
+                          {entry.name}
+                        </p>
+                        <p className="text-[10px] text-slate-400 font-mono">{entry.residentId}</p>
+                      </td>
+                      <td className="py-3 px-4">
+                        <p className="text-slate-700 dark:text-slate-300 font-medium">
+                          {entry.society}
+                        </p>
+                        <p className="text-[11px] text-slate-400">{entry.flatNumber}</p>
+                      </td>
+                      <td className="py-3 px-4 text-center font-mono font-bold text-slate-700 dark:text-slate-300">
+                        {entry.totalKg} kg
+                      </td>
+                      <td className="py-3 px-4 text-center font-semibold text-amber-600 dark:text-amber-400">
+                        {entry.weeklyStreak} wks
+                      </td>
+                      <td className="py-3 px-4 text-right">
+                        <span className="font-mono font-extrabold text-emerald-600 dark:text-emerald-400">
+                          +{entry.points} pts
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          {/* Section 3: Issued Certificates of Appreciation */}
+          <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900 shadow-sm">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <h3 className="font-display text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                  <Award className="h-5 w-5 text-amber-500" />
+                  Conferred Certificates of Appreciation ({certificates.length})
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Monthly and yearly honors issued to high-performing society recyclers
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setShowIssueCertModal(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3.5 py-2 text-xs font-bold text-white shadow-sm hover:bg-amber-600 transition"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>Issue New Certificate</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {certificates.map((cert) => (
+                <div
+                  key={cert.id}
+                  className="p-5 rounded-2xl border border-amber-300/80 bg-gradient-to-br from-amber-50/50 via-white to-emerald-50/40 dark:border-amber-600/40 dark:from-slate-800 dark:via-slate-850 dark:to-slate-900 shadow-sm space-y-3"
+                >
+                  <div className="flex items-start justify-between">
+                    <div>
+                      <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300">
+                        {cert.periodType.toUpperCase()} · {cert.period}
+                      </span>
+                      <h4 className="mt-1 text-base font-bold text-slate-900 dark:text-white">
+                        {cert.title}
+                      </h4>
+                      <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+                        Conferred to {cert.recipientName} ({cert.society})
+                      </p>
+                    </div>
+                    <span className="text-[10px] font-mono text-slate-400">
+                      {cert.certificateNumber}
+                    </span>
+                  </div>
+
+                  <p className="text-xs text-slate-600 dark:text-slate-300 italic">
+                    "{cert.description}"
+                  </p>
+
+                  <div className="pt-2 border-t border-slate-100 dark:border-slate-700/60 flex items-center justify-between text-xs text-slate-500">
+                    <span>Verified Recycled: {cert.totalKgRecycled} kg</span>
+                    <span className="font-bold text-emerald-600">★ {cert.totalPointsEarned} pts</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        </div>
+      )}
+
       {/* ===================== TAB 5: DATA & SYSTEM SETTINGS ===================== */}
       {activeTab === 'settings' && (
         <section className="space-y-6">
@@ -1821,6 +2219,172 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   className="rounded-xl bg-[#2E7D32] px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-emerald-800"
                 >
                   Register Worker
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Issue Certificate Modal */}
+      {showIssueCertModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-fadeIn">
+          <div className="relative w-full max-w-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl shadow-2xl overflow-hidden flex flex-col">
+            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60">
+              <div className="flex items-center gap-2.5">
+                <div className="p-2 bg-amber-500/10 text-amber-600 rounded-xl">
+                  <Award className="h-5 w-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                    Confer Certificate of Appreciation
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Official Recognition Conferred by Municipal Pilot Authority
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowIssueCertModal(false)}
+                className="p-2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleIssueCertificateSubmit} className="p-6 space-y-4">
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-1">
+                  Recipient Resident *
+                </label>
+                <select
+                  value={issueCertForm.recipientId}
+                  onChange={(e) => setIssueCertForm({ ...issueCertForm, recipientId: e.target.value })}
+                  className="w-full text-xs px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                >
+                  {residents.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.name} ({r.apartment} · {r.society || r.ward})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-1">
+                    Recognition Period Type *
+                  </label>
+                  <select
+                    value={issueCertForm.periodType}
+                    onChange={(e) =>
+                      setIssueCertForm({
+                        ...issueCertForm,
+                        periodType: e.target.value as 'monthly' | 'yearly' | 'special',
+                      })
+                    }
+                    className="w-full text-xs px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white"
+                  >
+                    <option value="monthly">Monthly Award</option>
+                    <option value="yearly">Yearly / Annual Honor</option>
+                    <option value="special">Special Campaign Citation</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-1">
+                    Award Badge Tier *
+                  </label>
+                  <select
+                    value={issueCertForm.badgeType}
+                    onChange={(e) =>
+                      setIssueCertForm({
+                        ...issueCertForm,
+                        badgeType: e.target.value as 'gold' | 'silver' | 'bronze' | 'green',
+                      })
+                    }
+                    className="w-full text-xs px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white"
+                  >
+                    <option value="gold">🥇 Gold / Champion</option>
+                    <option value="silver">🥈 Silver</option>
+                    <option value="bronze">🥉 Bronze</option>
+                    <option value="green">🌿 Green Citizen</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-1">
+                  Certificate Title *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={issueCertForm.title}
+                  onChange={(e) => setIssueCertForm({ ...issueCertForm, title: e.target.value })}
+                  placeholder="e.g. Star Recycler of the Month"
+                  className="w-full text-xs px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-1">
+                  Achievement Citation / Description *
+                </label>
+                <textarea
+                  rows={2}
+                  required
+                  value={issueCertForm.description}
+                  onChange={(e) => setIssueCertForm({ ...issueCertForm, description: e.target.value })}
+                  placeholder="Recognized for top community recycling output and proper wet-dry waste segregation..."
+                  className="w-full text-xs px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-1">
+                    Period Label *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={issueCertForm.period}
+                    onChange={(e) => setIssueCertForm({ ...issueCertForm, period: e.target.value })}
+                    placeholder="November 2026"
+                    className="w-full text-xs px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-1">
+                    Authority Signature *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={issueCertForm.verifiedBy}
+                    onChange={(e) => setIssueCertForm({ ...issueCertForm, verifiedBy: e.target.value })}
+                    placeholder="Sustainability Board & BBMP"
+                    className="w-full text-xs px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white"
+                  />
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-3">
+                <button
+                  type="button"
+                  onClick={() => setShowIssueCertModal(false)}
+                  className="px-4 py-2 text-xs font-bold text-slate-700 dark:text-slate-300 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 text-xs font-bold text-white bg-amber-500 hover:bg-amber-600 rounded-xl shadow-md transition"
+                >
+                  Confer Certificate
                 </button>
               </div>
             </form>

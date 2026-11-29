@@ -9,9 +9,11 @@ import {
   Camera,
   CheckCircle2,
   Clock,
+  Crown,
   Edit2,
   FileText,
   Flame,
+  Gift,
   History,
   Home,
   IndianRupee,
@@ -24,6 +26,7 @@ import {
   Scale,
   Send,
   Sparkles,
+  Trophy,
   Truck,
   Upload,
   User,
@@ -53,20 +56,29 @@ import { store } from '../services/store';
 import type {
   AppNotification,
   BagColor,
+  CertificateRecord,
   Complaint,
   ComplaintCategory,
   ComplaintPriority,
   ComplaintStatus,
   Language,
+  LeaderboardEntry,
+  LeaderboardPeriod,
+  PointsRuleConfig,
+  RedeemableReward,
   ResidentProfile,
+  RewardRedemption,
 } from '../types';
+import { Leaderboard } from './Leaderboard';
+import { CertificatesModal } from './CertificatesModal';
+import { RewardsStoreModal } from './RewardsStoreModal';
 
 interface ResidentDashboardProps {
   language: Language;
   darkMode: boolean;
   onGoToAiDemo: () => void;
-  activeSubTab?: 'overview' | 'complaints' | 'notifications' | 'profile';
-  onSubTabChange?: (tab: 'overview' | 'complaints' | 'notifications' | 'profile') => void;
+  activeSubTab?: 'overview' | 'leaderboard' | 'complaints' | 'notifications' | 'profile';
+  onSubTabChange?: (tab: 'overview' | 'leaderboard' | 'complaints' | 'notifications' | 'profile') => void;
 }
 
 export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
@@ -80,10 +92,10 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
   const currentUser = authService.getCurrentUser();
   const residentId = currentUser?.id || 'RES-1042';
 
-  const [internalTab, setInternalTab] = useState<'overview' | 'complaints' | 'notifications' | 'profile'>('overview');
+  const [internalTab, setInternalTab] = useState<'overview' | 'leaderboard' | 'complaints' | 'notifications' | 'profile'>('overview');
   const activeTab = externalSubTab || internalTab;
 
-  const setActiveTab = (tab: 'overview' | 'complaints' | 'notifications' | 'profile') => {
+  const setActiveTab = (tab: 'overview' | 'leaderboard' | 'complaints' | 'notifications' | 'profile') => {
     setInternalTab(tab);
     if (onSubTabChange) onSubTabChange(tab);
   };
@@ -98,6 +110,26 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
   const [notifications, setNotifications] = useState<AppNotification[]>(
     store.getNotifications('resident', residentId)
   );
+
+  // Gamification & Rewards state
+  const [leaderboardPeriod, setLeaderboardPeriod] = useState<LeaderboardPeriod>('weekly');
+  const [leaderboardEntries, setLeaderboardEntries] = useState<LeaderboardEntry[]>(
+    store.getLeaderboard('weekly', residentId)
+  );
+  const [certificates, setCertificates] = useState<CertificateRecord[]>(
+    store.getResidentCertificates(residentId)
+  );
+  const [rewards, setRewards] = useState<RedeemableReward[]>(
+    store.getRedeemableRewards()
+  );
+  const [redemptions, setRedemptions] = useState<RewardRedemption[]>(
+    store.getRedemptions(residentId)
+  );
+  const [pointsConfig, setPointsConfig] = useState<PointsRuleConfig[]>(
+    store.getPointsConfig()
+  );
+  const [certificatesModalOpen, setCertificatesModalOpen] = useState(false);
+  const [rewardsModalOpen, setRewardsModalOpen] = useState(false);
 
   // Wallet & Deposit state
   const [walletBalance, setWalletBalance] = useState<number>(profile?.walletBalance || 1485.5);
@@ -141,9 +173,32 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
       setProfile(p);
       setComplaints(store.getComplaintsForResident(residentId));
       setNotifications(store.getNotifications('resident', residentId));
+      setLeaderboardEntries(store.getLeaderboard(leaderboardPeriod, residentId));
+      setCertificates(store.getResidentCertificates(residentId));
+      setRewards(store.getRedeemableRewards());
+      setRedemptions(store.getRedemptions(residentId));
+      setPointsConfig(store.getPointsConfig());
     });
     return unsubscribe;
-  }, [residentId]);
+  }, [residentId, leaderboardPeriod]);
+
+  const handlePeriodChange = (newPeriod: LeaderboardPeriod) => {
+    setLeaderboardPeriod(newPeriod);
+    setLeaderboardEntries(store.getLeaderboard(newPeriod, residentId));
+  };
+
+  const handleRedeemReward = (rewardId: string) => {
+    const res = store.redeemReward(residentId, rewardId);
+    if (res.success) {
+      showToast(`🎉 Reward Claimed! Voucher Code: ${res.redemption?.redemptionCode}`);
+      setRedemptions(store.getRedemptions(residentId));
+      setRewards(store.getRedeemableRewards());
+    } else {
+      showToast(`⚠️ ${res.error || 'Failed to redeem reward'}`);
+    }
+  };
+
+  const userRank = leaderboardEntries.find((e) => e.residentId === residentId)?.rank || 2;
 
   const handleWithdraw = (e: React.FormEvent) => {
     e.preventDefault();
@@ -311,6 +366,22 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
 
           <button
             type="button"
+            onClick={() => setActiveTab('leaderboard')}
+            className={`flex items-center gap-2 border-b-2 pb-3 transition-colors whitespace-nowrap ${
+              activeTab === 'leaderboard'
+                ? 'border-[#2E7D32] text-[#2E7D32] dark:border-emerald-400 dark:text-emerald-400'
+                : 'border-transparent text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
+            }`}
+          >
+            <Trophy className="h-4 w-4 text-amber-500" />
+            <span>Leaderboard & Rewards</span>
+            <span className="rounded-full bg-amber-500/20 text-amber-700 dark:text-amber-300 px-2 py-0.5 text-[10px] font-extrabold">
+              Rank #{userRank}
+            </span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => setActiveTab('complaints')}
             className={`flex items-center gap-2 border-b-2 pb-3 transition-colors whitespace-nowrap ${
               activeTab === 'complaints'
@@ -461,6 +532,60 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
                     {t.landfillSub}
                   </p>
                 </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Community Recycling Standing & Rewards Highlight Card */}
+          <div className="rounded-2xl border-2 border-emerald-500/30 bg-gradient-to-r from-emerald-50 via-white to-amber-50 p-5 shadow-sm dark:border-emerald-500/20 dark:from-slate-850 dark:via-slate-800 dark:to-slate-850">
+            <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+              <div className="flex items-center gap-4">
+                <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-amber-500/10 text-amber-600 ring-2 ring-amber-400/30 dark:bg-amber-950/40 dark:text-amber-400">
+                  <Trophy className="h-7 w-7" />
+                </div>
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-bold text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
+                      ★ Society Leaderboard
+                    </span>
+                    <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-bold text-amber-800 dark:bg-amber-950 dark:text-amber-300">
+                      Rank #{userRank} in {profile.society || 'Indiranagar'}
+                    </span>
+                  </div>
+                  <h3 className="mt-1 text-base font-bold text-slate-900 dark:text-white">
+                    {profile.pointsWeekly} pts earned this week · {profile.pointsAllTime} total points
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    {profile.totalKgRecycled} kg verified recycled · {certificates.length} Appreciation Certificates Conferred
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('leaderboard')}
+                  className="flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-emerald-700"
+                >
+                  <Trophy className="h-4 w-4" />
+                  <span>View Leaderboard</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCertificatesModalOpen(true)}
+                  className="flex items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs font-bold text-amber-800 shadow-sm transition hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-300"
+                >
+                  <Award className="h-4 w-4" />
+                  <span>Certificates ({certificates.length})</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRewardsModalOpen(true)}
+                  className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold text-slate-700 shadow-sm transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                >
+                  <Gift className="h-4 w-4 text-emerald-600" />
+                  <span>Redeem Rewards</span>
+                </button>
               </div>
             </div>
           </div>
@@ -682,6 +807,19 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
             </div>
           </section>
         </div>
+      )}
+
+      {/* ===================== TAB: SOCIETY LEADERBOARD & REWARDS ===================== */}
+      {activeTab === 'leaderboard' && (
+        <Leaderboard
+          currentResidentId={residentId}
+          leaderboardEntries={leaderboardEntries}
+          period={leaderboardPeriod}
+          onPeriodChange={handlePeriodChange}
+          pointsConfig={pointsConfig}
+          onOpenCertificates={() => setCertificatesModalOpen(true)}
+          onOpenRewards={() => setRewardsModalOpen(true)}
+        />
       )}
 
       {/* ===================== TAB 2: MY COMPLAINTS & REQUESTS ===================== */}
@@ -1282,6 +1420,24 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
           </div>
         </div>
       )}
+
+      {/* Official Certificates Modal */}
+      <CertificatesModal
+        isOpen={certificatesModalOpen}
+        onClose={() => setCertificatesModalOpen(false)}
+        certificates={certificates}
+        residentName={profile.name}
+      />
+
+      {/* Rewards & Incentives Store Modal */}
+      <RewardsStoreModal
+        isOpen={rewardsModalOpen}
+        onClose={() => setRewardsModalOpen(false)}
+        availablePoints={profile.pointsAllTime || 0}
+        rewards={rewards}
+        redemptions={redemptions}
+        onRedeem={handleRedeemReward}
+      />
     </div>
   );
 };

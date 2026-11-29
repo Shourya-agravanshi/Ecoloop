@@ -1,5 +1,6 @@
 import type {
   AppNotification,
+  CertificateRecord,
   Complaint,
   ComplaintCategory,
   ComplaintPriority,
@@ -7,9 +8,16 @@ import type {
   ComplaintUpdate,
   FlaggedBagRecord,
   KioskRecord,
+  LeaderboardEntry,
+  LeaderboardPeriod,
   PickupStatus,
   PickupTask,
+  PointsRuleConfig,
+  RecyclingActivityType,
+  RecyclingVerificationRecord,
+  RedeemableReward,
   ResidentProfile,
+  RewardRedemption,
   UserRole,
   WorkerProfile,
 } from '../types';
@@ -31,12 +39,21 @@ const INITIAL_RESIDENTS: ResidentProfile[] = [
     address: 'Flat 402, Green Glen Apartments, 12th Main',
     ward: 'Ward 14 (Indiranagar)',
     apartment: 'Green Glen Apt 402',
+    society: 'Green Glen Apartments',
+    avatarUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80',
     totalDeposits: 28,
     cleanStreak: 12,
     walletBalance: 1485.5,
     lifetimeEarnings: 6840.0,
     status: 'active',
     registeredDate: '15 Aug 2026',
+    pointsWeekly: 185,
+    pointsMonthly: 720,
+    pointsAnnual: 3450,
+    pointsAllTime: 4120,
+    totalKgRecycled: 186.5,
+    badges: ['Zero Waste Pioneer', 'Top Segregator Nov', '12-Week Streak', 'Plastic Recycler Pro'],
+    privacyHideFlat: false,
   },
   {
     id: 'RES-1043',
@@ -46,13 +63,22 @@ const INITIAL_RESIDENTS: ResidentProfile[] = [
     email: 'rajesh.patel@gmail.com',
     address: '#45, 6th Cross, CMH Road',
     ward: 'Ward 14 (Indiranagar)',
-    apartment: 'Patel Villa',
+    apartment: 'Patel Villa 45',
+    society: 'CMH Greens Residency',
+    avatarUrl: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150&auto=format&fit=crop&q=80',
     totalDeposits: 19,
     cleanStreak: 8,
     walletBalance: 820.0,
     lifetimeEarnings: 4210.0,
     status: 'active',
     registeredDate: '01 Sep 2026',
+    pointsWeekly: 130,
+    pointsMonthly: 530,
+    pointsAnnual: 2410,
+    pointsAllTime: 2980,
+    totalKgRecycled: 142.0,
+    badges: ['Paper Recycler', 'Community Contributor', '8-Week Streak'],
+    privacyHideFlat: false,
   },
   {
     id: 'RES-1044',
@@ -63,12 +89,21 @@ const INITIAL_RESIDENTS: ResidentProfile[] = [
     address: 'Tower B-301, Palm Meadows',
     ward: 'Ward 14 (Indiranagar)',
     apartment: 'Palm Meadows B-301',
+    society: 'Palm Meadows Gated Community',
+    avatarUrl: 'https://images.unsplash.com/photo-1517841905240-472988babdf9?w=150&auto=format&fit=crop&q=80',
     totalDeposits: 34,
     cleanStreak: 21,
     walletBalance: 2150.0,
     lifetimeEarnings: 8900.0,
     status: 'active',
     registeredDate: '10 Jul 2026',
+    pointsWeekly: 210,
+    pointsMonthly: 810,
+    pointsAnnual: 3910,
+    pointsAllTime: 4650,
+    totalKgRecycled: 215.2,
+    badges: ['Cleanliness Drive Hero', 'Glass Saver', '21-Week Streak', 'Silver Medalist'],
+    privacyHideFlat: false,
   },
   {
     id: 'RES-1045',
@@ -78,13 +113,22 @@ const INITIAL_RESIDENTS: ResidentProfile[] = [
     email: 'v.malhotra@yahoo.co.in',
     address: '#112, 100ft Road, Opp Cafe Coffee Day',
     ward: 'Ward 14 (Indiranagar)',
-    apartment: 'Malhotra Enclave',
+    apartment: 'Malhotra Enclave 112',
+    society: 'Malhotra Heights Society',
+    avatarUrl: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=150&auto=format&fit=crop&q=80',
     totalDeposits: 14,
     cleanStreak: 4,
     walletBalance: 540.0,
     lifetimeEarnings: 3100.0,
     status: 'active',
     registeredDate: '22 Sep 2026',
+    pointsWeekly: 90,
+    pointsMonthly: 380,
+    pointsAnnual: 1820,
+    pointsAllTime: 2100,
+    totalKgRecycled: 98.4,
+    badges: ['Eco Starter', 'Metal Sorter', '4-Week Streak'],
+    privacyHideFlat: false,
   },
   {
     id: 'RES-1046',
@@ -95,12 +139,21 @@ const INITIAL_RESIDENTS: ResidentProfile[] = [
     address: 'Villa 12, Sunrise Boulevard, Domlur Link Rd',
     ward: 'Ward 15 (Domlur)',
     apartment: 'Sunrise Villa 12',
+    society: 'Sunrise Boulevard Enclave',
+    avatarUrl: 'https://images.unsplash.com/photo-1544005313-94ddf0286df2?w=150&auto=format&fit=crop&q=80',
     totalDeposits: 42,
     cleanStreak: 18,
     walletBalance: 2680.0,
     lifetimeEarnings: 11450.0,
     status: 'active',
     registeredDate: '02 Jun 2026',
+    pointsWeekly: 240,
+    pointsMonthly: 940,
+    pointsAnnual: 4820,
+    pointsAllTime: 5900,
+    totalKgRecycled: 278.0,
+    badges: ['Indiranagar Eco Champion', 'Master Composter', '18-Week Streak', 'Gold Medalist'],
+    privacyHideFlat: false,
   },
 ];
 
@@ -375,6 +428,294 @@ const INITIAL_NOTIFICATIONS: AppNotification[] = [
     type: 'complaint_created',
     linkId: 'CMP-2026-079',
   },
+  {
+    id: 'NOTIF-5',
+    recipientRole: 'resident',
+    recipientId: 'RES-1042',
+    title: '🌟 +90 Recycling Points Credited!',
+    message: 'Worker Ramesh Kumar verified 4.5 kg of Plastic Waste. Your rank updated!',
+    timestamp: '2026-11-28T10:30:00.000Z',
+    read: false,
+    type: 'points_credited',
+  },
+];
+
+const INITIAL_POINTS_CONFIG: PointsRuleConfig[] = [
+  {
+    activity: 'plastic',
+    labelEn: 'Recycling Plastic Waste',
+    labelHi: 'प्लास्टिक कचरा रीसाइक्लिंग',
+    unit: 'kg',
+    pointsPerUnit: 20,
+    description: 'Clean rinsed bottles, containers, multilayer plastics, and dry polymers.',
+  },
+  {
+    activity: 'paper',
+    labelEn: 'Recycling Paper & Cardboard',
+    labelHi: 'कागज और कार्डबोर्ड रीसाइक्लिंग',
+    unit: 'kg',
+    pointsPerUnit: 10,
+    description: 'Dry newspapers, cardboard boxes, magazines, office papers.',
+  },
+  {
+    activity: 'glass',
+    labelEn: 'Recycling Glass',
+    labelHi: 'कांच रीसाइक्लिंग',
+    unit: 'kg',
+    pointsPerUnit: 10,
+    description: 'Clean bottles, jars, intact glassware.',
+  },
+  {
+    activity: 'metal',
+    labelEn: 'Recycling Metal & Tins',
+    labelHi: 'धातु और डिब्बे रीसाइक्लिंग',
+    unit: 'kg',
+    pointsPerUnit: 15,
+    description: 'Aluminium cans, steel containers, clean tin foils, scrap metals.',
+  },
+  {
+    activity: 'segregation',
+    labelEn: 'Proper Waste Segregation Compliance',
+    labelHi: 'उचित कचरा पृथक्करण अनुपालन',
+    unit: 'event',
+    pointsPerUnit: 5,
+    description: '100% verified color-coded wet/dry segregation in designated bags.',
+  },
+  {
+    activity: 'cleanliness_drive',
+    labelEn: 'Participating in Cleanliness Drive',
+    labelHi: 'स्वच्छता अभियान में भागीदारी',
+    unit: 'event',
+    pointsPerUnit: 50,
+    description: 'Active on-ground volunteer participation in society or ward cleanup drives.',
+  },
+  {
+    activity: 'campaign',
+    labelEn: 'Environmental Campaign Contribution',
+    labelHi: 'विशेष पर्यावरण अभियान योगदान',
+    unit: 'event',
+    pointsPerUnit: 40,
+    description: 'E-waste drives, tree planting, and zero-plastic society workshops.',
+  },
+  {
+    activity: 'weekly_streak',
+    labelEn: 'Consistent Weekly Recycling Streak',
+    labelHi: 'लगातार साप्ताहिक रीसाइक्लिंग स्ट्रीक',
+    unit: 'bonus',
+    pointsPerUnit: 25,
+    description: 'Awarded automatically for recycling waste consecutively every week.',
+  },
+];
+
+const INITIAL_CERTIFICATES: CertificateRecord[] = [
+  {
+    id: 'CERT-2026-OCT-101',
+    recipientId: 'RES-1042',
+    recipientName: 'Priya Sharma',
+    society: 'Green Glen Apartments',
+    periodType: 'monthly',
+    title: 'Star Recycler of the Month',
+    description: 'Awarded for extraordinary dedication to residential waste segregation and recycling 42.5 kg of recyclables in October 2026.',
+    period: 'October 2026',
+    issuedDate: '2026-11-01T10:00:00.000Z',
+    verifiedBy: 'Indiranagar Ward 14 Sustainability Board & BBMP',
+    totalKgRecycled: 42.5,
+    totalPointsEarned: 850,
+    certificateNumber: 'ECL-IND-2026-1042-M10',
+    badgeType: 'gold',
+  },
+  {
+    id: 'CERT-2026-SEP-088',
+    recipientId: 'RES-1046',
+    recipientName: 'Sneha Reddy',
+    society: 'Sunrise Boulevard Enclave',
+    periodType: 'monthly',
+    title: 'Zero-Waste Champion of September',
+    description: 'Recognized for top community recycling output and championing wet-dry segregation compliance in Domlur.',
+    period: 'September 2026',
+    issuedDate: '2026-10-01T10:00:00.000Z',
+    verifiedBy: 'Bangalore Municipal Waste Action Committee',
+    totalKgRecycled: 58.0,
+    totalPointsEarned: 1120,
+    certificateNumber: 'ECL-DOM-2026-1046-M09',
+    badgeType: 'gold',
+  },
+  {
+    id: 'CERT-2026-OCT-102',
+    recipientId: 'RES-1044',
+    recipientName: 'Ananya Iyer',
+    society: 'Palm Meadows Gated Community',
+    periodType: 'monthly',
+    title: 'Excellence in Environmental Stewardship',
+    description: 'Honored for active participation in society cleanups and 100% dry waste segregation accuracy.',
+    period: 'October 2026',
+    issuedDate: '2026-11-01T10:00:00.000Z',
+    verifiedBy: 'EcoLoop Community Green Council',
+    totalKgRecycled: 39.0,
+    totalPointsEarned: 780,
+    certificateNumber: 'ECL-IND-2026-1044-M10',
+    badgeType: 'silver',
+  },
+  {
+    id: 'CERT-2026-ANN-005',
+    recipientId: 'RES-1042',
+    recipientName: 'Priya Sharma',
+    society: 'Green Glen Apartments',
+    periodType: 'yearly',
+    title: 'Annual Green Citizen Honor',
+    description: 'Conferred for recycling over 150 kg of residential waste and inspiring neighborhood sustainable segregation practices across 2026.',
+    period: 'Annual 2026',
+    issuedDate: '2026-11-15T12:00:00.000Z',
+    verifiedBy: 'Karnataka State Pollution Control Board & EcoLoop',
+    totalKgRecycled: 186.5,
+    totalPointsEarned: 3450,
+    certificateNumber: 'ECL-BLR-2026-ANN-1042',
+    badgeType: 'green',
+  },
+];
+
+const INITIAL_REWARDS: RedeemableReward[] = [
+  {
+    id: 'RWD-001',
+    title: '₹200 NatureBasket / Eco-Store Voucher',
+    category: 'voucher',
+    description: 'Instant e-gift card valid at Nature Basket, Organic World, and zero-waste local stores.',
+    pointsCost: 300,
+    inrValue: 200,
+    iconName: 'ShoppingBag',
+    availableStock: 45,
+    sponsoredBy: 'Indiranagar Traders Eco-Initiative',
+  },
+  {
+    id: 'RWD-002',
+    title: 'Organic Home Composting Starter Kit',
+    category: 'product',
+    description: 'Includes 1 aerated terracotta compost pot, 1kg cocopeat brick, and composting microbe powder.',
+    pointsCost: 500,
+    inrValue: 450,
+    iconName: 'Sprout',
+    availableStock: 20,
+    sponsoredBy: 'EcoLoop Green Lab',
+  },
+  {
+    id: 'RWD-003',
+    title: '15% Society Maintenance Fee Rebate',
+    category: 'rebate',
+    description: 'Direct deduction certificate credited against your next quarterly society maintenance invoice.',
+    pointsCost: 800,
+    inrValue: 750,
+    iconName: 'Percent',
+    availableStock: 15,
+    sponsoredBy: 'Society Residents Welfare Association (RWA)',
+  },
+  {
+    id: 'RWD-004',
+    title: 'Pack of 3 Heavy-Duty Recycled Jute Bags',
+    category: 'product',
+    description: 'Durable, washable shopping totes made from 100% upcycled post-consumer textiles.',
+    pointsCost: 150,
+    inrValue: 120,
+    iconName: 'Package',
+    availableStock: 80,
+    sponsoredBy: 'Swachh Bharat Artisan Project',
+  },
+  {
+    id: 'RWD-005',
+    title: 'Indoor Air-Purifying Plant & Ceramic Pot',
+    category: 'product',
+    description: 'Choice of Snake Plant, Spider Plant, or Peace Lily potted in glazed artisan ceramic.',
+    pointsCost: 400,
+    inrValue: 350,
+    iconName: 'Flower2',
+    availableStock: 30,
+    sponsoredBy: 'Urban Green Nursery',
+  },
+  {
+    id: 'RWD-006',
+    title: 'Zero-Waste Stainless Steel Cutlery Set',
+    category: 'product',
+    description: 'Travel pouch with food-grade 304 steel straw, cleaning brush, spoon, and fork.',
+    pointsCost: 220,
+    inrValue: 180,
+    iconName: 'Utensils',
+    availableStock: 50,
+    sponsoredBy: 'EarthFirst Sustainable Living',
+  },
+];
+
+const INITIAL_VERIFICATIONS: RecyclingVerificationRecord[] = [
+  {
+    id: 'VERIF-2026-091',
+    residentId: 'RES-1042',
+    residentName: 'Priya Sharma',
+    society: 'Green Glen Apartments',
+    flatNumber: 'Flat 402',
+    verifiedByWorkerId: 'EL-W-108',
+    verifiedByWorkerName: 'Ramesh Kumar',
+    verifiedByRole: 'worker',
+    timestamp: '2026-11-28T10:30:00.000Z',
+    activity: 'plastic',
+    weightKg: 4.5,
+    pointsAwarded: 90,
+    notes: 'Clean rinsed HDPE and PET bottles, tied properly in blue bag.',
+  },
+  {
+    id: 'VERIF-2026-089',
+    residentId: 'RES-1042',
+    residentName: 'Priya Sharma',
+    society: 'Green Glen Apartments',
+    flatNumber: 'Flat 402',
+    verifiedByWorkerId: 'EL-W-108',
+    verifiedByWorkerName: 'Ramesh Kumar',
+    verifiedByRole: 'worker',
+    timestamp: '2026-11-27T16:15:00.000Z',
+    activity: 'segregation',
+    pointsAwarded: 5,
+    notes: 'Verified 100% accurate kitchen wet waste segregation.',
+  },
+  {
+    id: 'VERIF-2026-084',
+    residentId: 'RES-1046',
+    residentName: 'Sneha Reddy',
+    society: 'Sunrise Boulevard Enclave',
+    flatNumber: 'Villa 12',
+    verifiedByWorkerId: 'EL-W-102',
+    verifiedByWorkerName: 'Sunita Devi',
+    verifiedByRole: 'worker',
+    timestamp: '2026-11-28T14:00:00.000Z',
+    activity: 'cleanliness_drive',
+    pointsAwarded: 50,
+    notes: 'Volunteered 2 hours in Domlur Storm Drain cleanup drive.',
+  },
+  {
+    id: 'VERIF-2026-082',
+    residentId: 'RES-1044',
+    residentName: 'Ananya Iyer',
+    society: 'Palm Meadows Gated Community',
+    flatNumber: 'Tower B-301',
+    verifiedByWorkerId: 'EL-W-108',
+    verifiedByWorkerName: 'Ramesh Kumar',
+    verifiedByRole: 'worker',
+    timestamp: '2026-11-27T11:20:00.000Z',
+    activity: 'paper',
+    weightKg: 8.0,
+    pointsAwarded: 80,
+    notes: 'Flattened carton boxes and stacks of newspapers bundled neatly.',
+  },
+];
+
+const INITIAL_REDEMPTIONS: RewardRedemption[] = [
+  {
+    id: 'RED-2026-012',
+    residentId: 'RES-1042',
+    residentName: 'Priya Sharma',
+    rewardId: 'RWD-001',
+    rewardTitle: '₹200 NatureBasket / Eco-Store Voucher',
+    pointsSpent: 300,
+    redemptionCode: 'ECL-NB-84920',
+    status: 'active',
+    timestamp: '2026-11-20T14:30:00.000Z',
+  },
 ];
 
 class AppStore {
@@ -385,6 +726,11 @@ class AppStore {
   private kiosks: KioskRecord[] = [];
   private flaggedBags: FlaggedBagRecord[] = [];
   private notifications: AppNotification[] = [];
+  private pointsConfig: PointsRuleConfig[] = [];
+  private verifications: RecyclingVerificationRecord[] = [];
+  private certificates: CertificateRecord[] = [];
+  private rewards: RedeemableReward[] = [];
+  private redemptions: RewardRedemption[] = [];
   private listeners: (() => void)[] = [];
 
   constructor() {
@@ -414,13 +760,32 @@ class AppStore {
   }
 
   private initStore(): void {
-    this.residents = this.load('residents', INITIAL_RESIDENTS);
+    this.residents = this.load('residents', INITIAL_RESIDENTS).map((r) => {
+      const match = INITIAL_RESIDENTS.find((ir) => ir.id === r.id);
+      return {
+        ...match,
+        ...r,
+        pointsWeekly: r.pointsWeekly ?? (match?.pointsWeekly ?? 100),
+        pointsMonthly: r.pointsMonthly ?? (match?.pointsMonthly ?? 400),
+        pointsAnnual: r.pointsAnnual ?? (match?.pointsAnnual ?? 1500),
+        pointsAllTime: r.pointsAllTime ?? (match?.pointsAllTime ?? 2000),
+        totalKgRecycled: r.totalKgRecycled ?? (match?.totalKgRecycled ?? 50),
+        badges: r.badges ?? (match?.badges ?? ['Eco Recycler']),
+        society: r.society ?? (match?.society ?? 'Green Glen Apartments'),
+        avatarUrl: r.avatarUrl ?? match?.avatarUrl,
+      };
+    });
     this.workers = this.load('workers', INITIAL_WORKERS);
     this.complaints = this.load('complaints', INITIAL_COMPLAINTS);
     this.pickups = this.load('pickups', WORKER_INITIAL_PICKUPS);
     this.kiosks = this.load('kiosks', ADMIN_KIOSKS);
     this.flaggedBags = this.load('flagged_bags', ADMIN_FLAGGED_BAGS);
     this.notifications = this.load('notifications', INITIAL_NOTIFICATIONS);
+    this.pointsConfig = this.load('points_config', INITIAL_POINTS_CONFIG);
+    this.verifications = this.load('verifications', INITIAL_VERIFICATIONS);
+    this.certificates = this.load('certificates', INITIAL_CERTIFICATES);
+    this.rewards = this.load('rewards', INITIAL_REWARDS);
+    this.redemptions = this.load('redemptions', INITIAL_REDEMPTIONS);
   }
 
   public subscribe(callback: () => void): () => void {
@@ -664,10 +1029,35 @@ class AppStore {
   }
 
   public addResident(
-    resident: Omit<ResidentProfile, 'id' | 'registeredDate'>
+    resident: Omit<
+      ResidentProfile,
+      | 'id'
+      | 'registeredDate'
+      | 'pointsWeekly'
+      | 'pointsMonthly'
+      | 'pointsAnnual'
+      | 'pointsAllTime'
+      | 'totalKgRecycled'
+      | 'badges'
+    > & {
+      pointsWeekly?: number;
+      pointsMonthly?: number;
+      pointsAnnual?: number;
+      pointsAllTime?: number;
+      totalKgRecycled?: number;
+      badges?: string[];
+      society?: string;
+    }
   ): ResidentProfile {
     const newId = `RES-${1040 + this.residents.length + 1}`;
     const newResident: ResidentProfile = {
+      pointsWeekly: 0,
+      pointsMonthly: 0,
+      pointsAnnual: 0,
+      pointsAllTime: 0,
+      totalKgRecycled: 0,
+      badges: ['New Recycler'],
+      society: resident.society || resident.ward || 'Indiranagar Society',
       ...resident,
       id: newId,
       registeredDate: 'Today',
@@ -799,6 +1189,302 @@ class AppStore {
     });
     this.save('notifications', this.notifications);
     this.notify();
+  }
+
+  // --- Points Configuration ---
+  public getPointsConfig(): PointsRuleConfig[] {
+    return [...this.pointsConfig];
+  }
+
+  public updatePointsConfig(config: PointsRuleConfig[]): void {
+    this.pointsConfig = config;
+    this.save('points_config', this.pointsConfig);
+    this.notify();
+  }
+
+  public updateSinglePointRule(activity: RecyclingActivityType, pointsPerUnit: number): void {
+    const rule = this.pointsConfig.find((r) => r.activity === activity);
+    if (rule) {
+      rule.pointsPerUnit = Math.max(1, Math.round(pointsPerUnit));
+      this.save('points_config', this.pointsConfig);
+      this.notify();
+    }
+  }
+
+  // --- Recycling Verifications & Points Awarding ---
+  public getVerifications(residentId?: string): RecyclingVerificationRecord[] {
+    if (residentId) {
+      return this.verifications.filter((v) => v.residentId === residentId);
+    }
+    return [...this.verifications];
+  }
+
+  public verifyContribution(params: {
+    residentId: string;
+    workerId: string;
+    workerName: string;
+    role: 'worker' | 'admin';
+    activity: RecyclingActivityType;
+    weightKg?: number;
+    notes?: string;
+    proofPhoto?: string;
+  }): { success: boolean; record?: RecyclingVerificationRecord; pointsAwarded: number; error?: string } {
+    const resident = this.residents.find((r) => r.id === params.residentId);
+    if (!resident) {
+      return { success: false, pointsAwarded: 0, error: 'Resident not found' };
+    }
+
+    const rule = this.pointsConfig.find((r) => r.activity === params.activity);
+    const rate = rule ? rule.pointsPerUnit : 10;
+    let pointsAwarded = 0;
+
+    if (rule?.unit === 'kg') {
+      const weight = params.weightKg && params.weightKg > 0 ? params.weightKg : 1;
+      pointsAwarded = Math.round(weight * rate);
+    } else {
+      pointsAwarded = rate;
+    }
+
+    const record: RecyclingVerificationRecord = {
+      id: `VERIF-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+      residentId: resident.id,
+      residentName: resident.name,
+      society: resident.society || 'Green Glen Apartments',
+      flatNumber: resident.apartment || 'Flat 402',
+      verifiedByWorkerId: params.workerId,
+      verifiedByWorkerName: params.workerName,
+      verifiedByRole: params.role,
+      timestamp: new Date().toISOString(),
+      activity: params.activity,
+      weightKg: params.weightKg,
+      pointsAwarded,
+      notes: params.notes,
+      proofPhoto: params.proofPhoto,
+    };
+
+    // Update resident statistics
+    resident.pointsWeekly = (resident.pointsWeekly || 0) + pointsAwarded;
+    resident.pointsMonthly = (resident.pointsMonthly || 0) + pointsAwarded;
+    resident.pointsAnnual = (resident.pointsAnnual || 0) + pointsAwarded;
+    resident.pointsAllTime = (resident.pointsAllTime || 0) + pointsAwarded;
+
+    if (params.weightKg && params.weightKg > 0) {
+      resident.totalKgRecycled = Number(((resident.totalKgRecycled || 0) + params.weightKg).toFixed(1));
+    }
+
+    // Save state
+    this.verifications = [record, ...this.verifications];
+    this.save('verifications', this.verifications);
+    this.save('residents', this.residents);
+
+    // Create notification for resident
+    const actLabel = rule?.labelEn || params.activity;
+    this.addNotification({
+      recipientRole: 'resident',
+      recipientId: resident.id,
+      title: `🌟 +${pointsAwarded} Recycling Points Credited!`,
+      message: `${params.workerName} verified ${params.weightKg ? `${params.weightKg} kg of ` : ''}${actLabel}. Your society rank has updated!`,
+      timestamp: new Date().toISOString(),
+      read: false,
+      type: 'points_credited',
+    });
+
+    this.notify();
+    return { success: true, record, pointsAwarded };
+  }
+
+  // --- Leaderboards ---
+  public getLeaderboard(period: LeaderboardPeriod, currentResidentId?: string): LeaderboardEntry[] {
+    const list = [...this.residents];
+
+    // Sort descending by selected period's points
+    list.sort((a, b) => {
+      let aPts = 0;
+      let bPts = 0;
+      if (period === 'weekly') {
+        aPts = a.pointsWeekly || 0;
+        bPts = b.pointsWeekly || 0;
+      } else if (period === 'monthly') {
+        aPts = a.pointsMonthly || 0;
+        bPts = b.pointsMonthly || 0;
+      } else if (period === 'annual') {
+        aPts = a.pointsAnnual || 0;
+        bPts = b.pointsAnnual || 0;
+      } else {
+        aPts = a.pointsAllTime || 0;
+        bPts = b.pointsAllTime || 0;
+      }
+
+      if (bPts !== aPts) return bPts - aPts;
+      return (b.totalKgRecycled || 0) - (a.totalKgRecycled || 0);
+    });
+
+    const entries: LeaderboardEntry[] = list.map((res, index) => {
+      let points = 0;
+      if (period === 'weekly') points = res.pointsWeekly || 0;
+      else if (period === 'monthly') points = res.pointsMonthly || 0;
+      else if (period === 'annual') points = res.pointsAnnual || 0;
+      else points = res.pointsAllTime || 0;
+
+      return {
+        rank: index + 1,
+        residentId: res.id,
+        name: res.name,
+        avatarUrl: res.avatarUrl,
+        society: res.society || 'Indiranagar Society',
+        flatNumber: res.privacyHideFlat ? 'Flat Protected' : res.apartment || 'Apartment',
+        ward: res.ward,
+        points,
+        totalKg: res.totalKgRecycled || 0,
+        weeklyStreak: res.cleanStreak || 4,
+        badges: res.badges || ['Eco Contributor'],
+        isCurrentUser: currentResidentId ? res.id === currentResidentId : false,
+      };
+    });
+
+    // Compute points to next rank for each entry
+    for (let i = 0; i < entries.length; i++) {
+      if (i === 0) {
+        entries[i].pointsToNextRank = 0; // Rank 1
+      } else {
+        const higherPoints = entries[i - 1].points;
+        const currentPoints = entries[i].points;
+        entries[i].pointsToNextRank = Math.max(1, higherPoints - currentPoints + 1);
+      }
+    }
+
+    return entries;
+  }
+
+  // --- Certificates of Appreciation ---
+  public getResidentCertificates(residentId: string): CertificateRecord[] {
+    return this.certificates.filter((c) => c.recipientId === residentId);
+  }
+
+  public getAllCertificates(): CertificateRecord[] {
+    return [...this.certificates];
+  }
+
+  public issueCertificate(data: {
+    recipientId: string;
+    periodType: 'monthly' | 'yearly' | 'special';
+    title: string;
+    description: string;
+    period: string;
+    verifiedBy: string;
+    badgeType?: 'gold' | 'silver' | 'bronze' | 'green';
+  }): CertificateRecord {
+    const resident = this.residents.find((r) => r.id === data.recipientId);
+    const recipientName = resident ? resident.name : 'Eco Champion';
+    const society = resident?.society || 'Green Glen Apartments';
+
+    const cert: CertificateRecord = {
+      id: `CERT-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+      recipientId: data.recipientId,
+      recipientName,
+      society,
+      periodType: data.periodType,
+      title: data.title,
+      description: data.description,
+      period: data.period,
+      issuedDate: new Date().toISOString(),
+      verifiedBy: data.verifiedBy,
+      totalKgRecycled: resident?.totalKgRecycled || 0,
+      totalPointsEarned: resident?.pointsAllTime || 0,
+      certificateNumber: `ECL-${data.periodType.toUpperCase().slice(0, 3)}-${Date.now().toString().slice(-6)}`,
+      badgeType: data.badgeType || 'gold',
+    };
+
+    this.certificates = [cert, ...this.certificates];
+    this.save('certificates', this.certificates);
+
+    this.addNotification({
+      recipientRole: 'resident',
+      recipientId: data.recipientId,
+      title: `🏆 New Certificate of Appreciation Awarded!`,
+      message: `Congratulations! You received "${data.title}" for your outstanding recycling contributions in ${data.period}.`,
+      timestamp: new Date().toISOString(),
+      read: false,
+      type: 'certificate_issued',
+      linkId: cert.id,
+    });
+
+    this.notify();
+    return cert;
+  }
+
+  // --- Rewards & Redemptions ---
+  public getRedeemableRewards(): RedeemableReward[] {
+    return [...this.rewards];
+  }
+
+  public getRedemptions(residentId?: string): RewardRedemption[] {
+    if (residentId) {
+      return this.redemptions.filter((r) => r.residentId === residentId);
+    }
+    return [...this.redemptions];
+  }
+
+  public redeemReward(
+    residentId: string,
+    rewardId: string
+  ): { success: boolean; redemption?: RewardRedemption; error?: string } {
+    const resident = this.residents.find((r) => r.id === residentId);
+    if (!resident) {
+      return { success: false, error: 'Resident profile not found' };
+    }
+
+    const reward = this.rewards.find((r) => r.id === rewardId);
+    if (!reward) {
+      return { success: false, error: 'Selected reward not found' };
+    }
+
+    if (reward.availableStock <= 0) {
+      return { success: false, error: 'Reward item is currently out of stock' };
+    }
+
+    if ((resident.pointsAllTime || 0) < reward.pointsCost) {
+      return {
+        success: false,
+        error: `Insufficient recycling points. You need ${reward.pointsCost} points, but have ${resident.pointsAllTime || 0}.`,
+      };
+    }
+
+    // Deduct points and reduce stock
+    resident.pointsAllTime -= reward.pointsCost;
+    reward.availableStock -= 1;
+
+    const randomCode = `ECL-${reward.category.toUpperCase().slice(0, 3)}-${Math.floor(10000 + Math.random() * 90000)}`;
+
+    const redemption: RewardRedemption = {
+      id: `RED-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+      residentId: resident.id,
+      residentName: resident.name,
+      rewardId: reward.id,
+      rewardTitle: reward.title,
+      pointsSpent: reward.pointsCost,
+      redemptionCode: randomCode,
+      status: 'active',
+      timestamp: new Date().toISOString(),
+    };
+
+    this.redemptions = [redemption, ...this.redemptions];
+    this.save('residents', this.residents);
+    this.save('rewards', this.rewards);
+    this.save('redemptions', this.redemptions);
+
+    this.addNotification({
+      recipientRole: 'resident',
+      recipientId: resident.id,
+      title: `🎁 Reward Claimed: ${reward.title}`,
+      message: `Use code ${randomCode} to claim your reward. ${reward.pointsCost} points deducted.`,
+      timestamp: new Date().toISOString(),
+      read: false,
+      type: 'reward_redeemed',
+    });
+
+    this.notify();
+    return { success: true, redemption };
   }
 
   // --- Reset demo data helper ---

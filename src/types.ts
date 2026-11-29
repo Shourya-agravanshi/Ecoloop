@@ -182,12 +182,22 @@ export interface ResidentProfile {
   address: string;
   ward: string;
   apartment: string;
+  society?: string;
+  avatarUrl?: string;
   totalDeposits: number;
   cleanStreak: number;
   walletBalance: number;
   lifetimeEarnings: number;
   status: 'active' | 'suspended';
   registeredDate: string;
+  // Gamification fields
+  pointsWeekly: number;
+  pointsMonthly: number;
+  pointsAnnual: number;
+  pointsAllTime: number;
+  totalKgRecycled: number;
+  badges: string[];
+  privacyHideFlat?: boolean;
 }
 
 export interface WorkerProfile {
@@ -214,6 +224,113 @@ export interface AppNotification {
   message: string;
   timestamp: string;
   read: boolean;
-  type: 'complaint_created' | 'complaint_assigned' | 'status_updated' | 'payout_processed' | 'alert';
+  type:
+    | 'complaint_created'
+    | 'complaint_assigned'
+    | 'status_updated'
+    | 'payout_processed'
+    | 'alert'
+    | 'points_credited'
+    | 'certificate_issued'
+    | 'reward_redeemed';
   linkId?: string;
+}
+
+// ==========================================
+// Gamification & Rewards Types
+// ==========================================
+
+export type RecyclingActivityType =
+  | 'plastic'
+  | 'paper'
+  | 'glass'
+  | 'metal'
+  | 'segregation'
+  | 'cleanliness_drive'
+  | 'campaign'
+  | 'weekly_streak';
+
+export interface PointsRuleConfig {
+  activity: RecyclingActivityType;
+  labelEn: string;
+  labelHi: string;
+  unit: 'kg' | 'event' | 'bonus';
+  pointsPerUnit: number;
+  description: string;
+}
+
+export interface RecyclingVerificationRecord {
+  id: string; // e.g. VERIF-2026-001
+  residentId: string;
+  residentName: string;
+  society: string;
+  flatNumber: string;
+  verifiedByWorkerId: string;
+  verifiedByWorkerName: string;
+  verifiedByRole: 'worker' | 'admin';
+  timestamp: string; // ISO string
+  activity: RecyclingActivityType;
+  weightKg?: number;
+  pointsAwarded: number;
+  notes?: string;
+  proofPhoto?: string;
+}
+
+export type LeaderboardPeriod = 'weekly' | 'monthly' | 'annual' | 'all_time';
+
+export interface LeaderboardEntry {
+  rank: number;
+  residentId: string;
+  name: string;
+  avatarUrl?: string;
+  society: string;
+  flatNumber: string;
+  ward: string;
+  points: number;
+  totalKg: number;
+  weeklyStreak: number;
+  badges: string[];
+  isCurrentUser?: boolean;
+  pointsToNextRank?: number;
+}
+
+export interface CertificateRecord {
+  id: string; // e.g. CERT-2026-NOV-001
+  recipientId: string;
+  recipientName: string;
+  society: string;
+  periodType: 'monthly' | 'yearly' | 'special';
+  title: string;
+  description: string;
+  period: string; // "November 2026" or "Year 2026"
+  issuedDate: string;
+  verifiedBy: string;
+  totalKgRecycled: number;
+  totalPointsEarned: number;
+  certificateNumber: string;
+  badgeType: 'gold' | 'silver' | 'bronze' | 'green';
+}
+
+export interface RedeemableReward {
+  id: string;
+  title: string;
+  category: 'voucher' | 'product' | 'rebate' | 'service';
+  description: string;
+  pointsCost: number;
+  inrValue: number;
+  iconName: string;
+  availableStock: number;
+  sponsoredBy?: string;
+}
+
+export interface RewardRedemption {
+  id: string;
+  residentId: string;
+  residentName: string;
+  rewardId: string;
+  rewardTitle: string;
+  pointsSpent: number;
+  redemptionCode: string;
+  status: 'active' | 'used' | 'expired';
+  timestamp: string;
 }
