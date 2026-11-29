@@ -30,7 +30,6 @@ interface LeaderboardProps {
   onPeriodChange: (period: LeaderboardPeriod) => void;
   pointsConfig: PointsRuleConfig[];
   onOpenCertificates?: () => void;
-  onOpenRewards?: () => void;
 }
 
 export const Leaderboard: React.FC<LeaderboardProps> = ({
@@ -40,7 +39,6 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
   onPeriodChange,
   pointsConfig,
   onOpenCertificates,
-  onOpenRewards,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedSociety, setSelectedSociety] = useState<string>('all');
@@ -95,14 +93,14 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
           <div className="space-y-2 max-w-xl">
             <div className="inline-flex items-center gap-2 px-3 py-1 bg-white/15 backdrop-blur-md rounded-full text-xs font-semibold text-emerald-200">
               <Sparkles className="h-3.5 w-3.5 text-amber-300" />
-              <span>Gamified Recycling & Environmental Contributions</span>
+              <span>Continuous Cleaning & Waste Segregation Recognition</span>
             </div>
             <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
               Community Recycling Leaderboard
             </h1>
             <p className="text-sm text-emerald-100/90 leading-relaxed">
-              Earn verified points for recycling plastic, paper, glass, and metal, proper waste
-              segregation, and cleanup drives. Top performers receive certificates and society rewards!
+              Earn verified points for continuous cleaning, segregation accuracy, and neighborhood recycling drives.
+              Consistent contributors are awarded official Society Certificates of Appreciation!
             </p>
           </div>
 
@@ -111,19 +109,10 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
             {onOpenCertificates && (
               <button
                 onClick={onOpenCertificates}
-                className="px-4 py-2.5 bg-amber-500 hover:bg-amber-600 text-white rounded-xl text-xs font-bold flex items-center gap-2 shadow-lg transition"
+                className="px-4 py-2.5 bg-gradient-to-r from-amber-500 to-yellow-500 hover:from-amber-600 hover:to-yellow-600 text-white rounded-xl text-xs font-bold flex items-center gap-2 shadow-lg transition"
               >
-                <Trophy className="h-4 w-4" />
-                <span>My Certificates</span>
-              </button>
-            )}
-            {onOpenRewards && (
-              <button
-                onClick={onOpenRewards}
-                className="px-4 py-2.5 bg-white/20 hover:bg-white/30 backdrop-blur-md text-white rounded-xl text-xs font-bold flex items-center gap-2 transition"
-              >
-                <Gift className="h-4 w-4" />
-                <span>Redeem Rewards</span>
+                <Award className="h-4 w-4" />
+                <span>Continuous Cleaning Certificates</span>
               </button>
             )}
             <button

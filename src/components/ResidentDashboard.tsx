@@ -73,6 +73,7 @@ import type {
 import { Leaderboard } from './Leaderboard';
 import { CertificatesModal } from './CertificatesModal';
 import { RewardsStoreModal } from './RewardsStoreModal';
+import { SecureUpiCheckoutModal } from './SecureUpiCheckoutModal';
 
 interface ResidentDashboardProps {
   language: Language;
@@ -140,8 +141,6 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
   // UPI Modal state
   const [upiModalOpen, setUpiModalOpen] = useState(false);
   const [upiId, setUpiId] = useState('priya.sharma@okicici');
-  const [withdrawAmount, setWithdrawAmount] = useState('500');
-  const [upiSuccessMsg, setUpiSuccessMsg] = useState<string | null>(null);
 
   // New Complaint Modal state
   const [newComplaintModalOpen, setNewComplaintModalOpen] = useState(false);
@@ -201,25 +200,31 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
 
   const userRank = leaderboardEntries.find((e) => e.residentId === residentId)?.rank || 2;
 
-  const handleWithdraw = (e: React.FormEvent) => {
-    e.preventDefault();
-    const amount = Number(withdrawAmount);
-    if (!Number.isFinite(amount) || amount <= 0 || amount > walletBalance) {
-      return;
-    }
+  const handleSecureUpiSuccess = (amount: number, destUpiId: string, utr: string) => {
     const newBal = Number((walletBalance - amount).toFixed(2));
     setWalletBalance(newBal);
     store.updateResidentProfile(residentId, { walletBalance: newBal });
-    setUpiSuccessMsg(
+    setUpiId(destUpiId);
+
+    // Add an official security notification for resident audit log
+    store.addNotification({
+      recipientRole: 'resident',
+      recipientId: residentId,
+      type: 'payout_processed',
+      title: `UPI Payout Settled ₹${amount.toFixed(2)}`,
+      message: `Direct IMPS transfer to ${destUpiId} verified. NPCI UTR: ${utr}.`,
+      timestamp: new Date().toISOString(),
+      read: false,
+    });
+
+    showToast(
       language === 'hi'
-        ? `₹${amount.toFixed(2)} सफलतापूर्वक ${upiId} पर भेजा गया।`
-        : `₹${amount.toFixed(2)} sent instantly to ${upiId}.`
+        ? `₹${amount.toFixed(2)} सुरक्षित रूप से ${destUpiId} में स्थानांतरित कर दिया गया (UTR: ${utr})`
+        : `₹${amount.toFixed(2)} safely transferred to ${destUpiId} (UTR: ${utr})`
     );
   };
 
   const openWithdrawModal = () => {
-    setUpiSuccessMsg(null);
-    setWithdrawAmount(Math.min(500, Math.floor(walletBalance)).toString());
     setUpiModalOpen(true);
   };
 
@@ -577,15 +582,7 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
                   className="flex items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs font-bold text-amber-800 shadow-sm transition hover:bg-amber-100 dark:border-amber-700/60 dark:bg-amber-950/50 dark:text-amber-300 hover:dark:bg-amber-900/40"
                 >
                   <Award className="h-4 w-4" />
-                  <span>Certificates ({certificates.length})</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setRewardsModalOpen(true)}
-                  className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold text-slate-700 shadow-sm transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800/90 dark:text-slate-200 hover:dark:bg-slate-800"
-                >
-                  <Gift className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-                  <span>Redeem Rewards</span>
+                  <span>Continuous Cleaning Certificates ({certificates.length})</span>
                 </button>
               </div>
             </div>
@@ -819,7 +816,6 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
           onPeriodChange={handlePeriodChange}
           pointsConfig={pointsConfig}
           onOpenCertificates={() => setCertificatesModalOpen(true)}
-          onOpenRewards={() => setRewardsModalOpen(true)}
         />
       )}
 
@@ -1362,93 +1358,16 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
         </div>
       )}
 
-      {/* ===================== UPI WITHDRAW MODAL ===================== */}
-      {upiModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-slate-900">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3 dark:border-slate-800">
-              <h3 className="font-display text-lg font-bold text-slate-900 dark:text-white">
-                {t.upiModalTitle}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setUpiModalOpen(false)}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-800"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            {upiSuccessMsg ? (
-              <div className="mt-4 text-center">
-                <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-emerald-100 text-[#2E7D32] dark:bg-emerald-950 dark:text-emerald-400">
-                  <CheckCircle2 className="h-6 w-6" />
-                </div>
-                <h4 className="mt-3 font-display text-base font-bold text-slate-900 dark:text-white">
-                  {t.upiSuccessTitle}
-                </h4>
-                <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">{upiSuccessMsg}</p>
-                <button
-                  type="button"
-                  onClick={() => setUpiModalOpen(false)}
-                  className="mt-5 w-full rounded-xl bg-[#2E7D32] py-2 text-xs font-bold text-white hover:bg-emerald-800"
-                >
-                  {t.upiClose}
-                </button>
-              </div>
-            ) : (
-              <form onSubmit={handleWithdraw} className="mt-4 space-y-4">
-                <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
-                    {t.upiIdLabel}
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={upiId}
-                    onChange={(e) => setUpiId(e.target.value)}
-                    placeholder="name@okaxis"
-                    className="mt-1 block w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#2E7D32] focus:outline-hidden dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-                  />
-                </div>
-
-                <div>
-                  <div className="flex justify-between text-xs font-bold text-slate-700 dark:text-slate-300">
-                    <span>{t.upiAmountLabel}</span>
-                    <span className="text-slate-500">Max: ₹{walletBalance.toFixed(2)}</span>
-                  </div>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="1"
-                    max={walletBalance}
-                    required
-                    value={withdrawAmount}
-                    onChange={(e) => setWithdrawAmount(e.target.value)}
-                    className="mt-1 block w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#2E7D32] focus:outline-hidden dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-                  />
-                </div>
-
-                <div className="flex justify-end gap-2 pt-2">
-                  <button
-                    type="button"
-                    onClick={() => setUpiModalOpen(false)}
-                    className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    className="rounded-xl bg-[#2E7D32] px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-emerald-800"
-                  >
-                    {t.upiSendBtn}
-                  </button>
-                </div>
-              </form>
-            )}
-          </div>
-        </div>
-      )}
+      {/* ===================== SECURE NPCI-VERIFIED UPI PAYOUT GATEWAY ===================== */}
+      <SecureUpiCheckoutModal
+        isOpen={upiModalOpen}
+        onClose={() => setUpiModalOpen(false)}
+        walletBalance={walletBalance}
+        residentName={profile.name}
+        initialUpiId={upiId}
+        language={language}
+        onSuccess={handleSecureUpiSuccess}
+      />
 
       {/* Official Certificates Modal */}
       <CertificatesModal

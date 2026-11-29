@@ -46,10 +46,10 @@ export const CertificatesModal: React.FC<CertificatesModalProps> = ({
             </div>
             <div>
               <h2 className="text-xl font-bold text-slate-900 dark:text-white">
-                Official Certificates of Appreciation
+                Continuous Cleaning & Sustainability Certificates
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Verified environmental contributions for {residentName}
+                Official certificates awarded for sustained cleanliness streaks and verified recycling for {residentName}
               </p>
             </div>
           </div>
