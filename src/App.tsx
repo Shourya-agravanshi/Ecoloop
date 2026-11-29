@@ -26,9 +26,6 @@ export default function App() {
   const [activePage, setActivePage] = useState<PageId>((currentUser?.role as PageId) || 'resident');
   const [activeSubTab, setActiveSubTab] = useState<string>('overview');
 
-  // Login view states
-  const [activeLoginRole, setActiveLoginRole] = useState<UserRole | null>(null);
-
   // General App preferences
   const [language, setLanguage] = useState<Language>('en');
   const [darkMode, setDarkMode] = useState<boolean>(false);
@@ -54,7 +51,6 @@ export default function App() {
       if (user) {
         setActiveRole(user.role);
         setActivePage(user.role as PageId);
-        setActiveLoginRole(null);
       }
     });
     return unsubscribe;
@@ -69,39 +65,11 @@ export default function App() {
     const user = authService.getCurrentUser();
 
     // Check login routes
-    if (route === 'login/admin' || route === 'login-admin') {
-      if (user && user.role === 'admin') {
-        window.location.hash = '#/admin';
-        return;
-      }
-      setActiveLoginRole('admin');
-      return;
-    }
-
-    if (route === 'login/worker' || route === 'login-worker') {
-      if (user && user.role === 'worker') {
-        window.location.hash = '#/worker';
-        return;
-      }
-      setActiveLoginRole('worker');
-      return;
-    }
-
-    if (route === 'login/resident' || route === 'login/user' || route === 'login-resident') {
-      if (user && user.role === 'resident') {
-        window.location.hash = '#/resident';
-        return;
-      }
-      setActiveLoginRole('resident');
-      return;
-    }
-
-    if (route === 'login' || route === '') {
+    if (route.startsWith('login') || route === '') {
       if (user) {
         window.location.hash = `#/${user.role}`;
         return;
       }
-      setActiveLoginRole(null);
       return;
     }
 
@@ -110,7 +78,6 @@ export default function App() {
       if (!user) {
         setAccessDeniedMessage('Unauthorized: Please log in with municipal admin credentials.');
         window.location.replace('#/login');
-        setActiveLoginRole('admin');
         return;
       }
       if (user.role !== 'admin') {
@@ -122,7 +89,6 @@ export default function App() {
       }
       setActiveRole('admin');
       setActivePage('admin');
-      setActiveLoginRole(null);
       return;
     }
 
@@ -130,7 +96,6 @@ export default function App() {
       if (!user) {
         setAccessDeniedMessage('Unauthorized: Please log in with field worker credentials.');
         window.location.replace('#/login');
-        setActiveLoginRole('worker');
         return;
       }
       if (user.role !== 'worker') {
@@ -142,7 +107,6 @@ export default function App() {
       }
       setActiveRole('worker');
       setActivePage('worker');
-      setActiveLoginRole(null);
       return;
     }
 
@@ -150,7 +114,6 @@ export default function App() {
       if (!user) {
         setAccessDeniedMessage('Unauthorized: Please log in with resident credentials.');
         window.location.replace('#/login');
-        setActiveLoginRole('resident');
         return;
       }
       if (user.role !== 'resident') {
@@ -162,14 +125,12 @@ export default function App() {
       }
       setActiveRole('resident');
       setActivePage('resident');
-      setActiveLoginRole(null);
       return;
     }
 
     if (route === 'ai-demo') {
       if (!user) {
         window.location.replace('#/login');
-        setActiveLoginRole('resident');
         return;
       }
       setActivePage('ai-demo');
@@ -198,7 +159,6 @@ export default function App() {
     setActiveRole(role);
     setActivePage(role as PageId);
     setActiveSubTab(role === 'worker' ? 'tasks' : 'overview');
-    setActiveLoginRole(null);
     setAccessDeniedMessage(null);
     window.location.hash = `#/${role}`;
   };
@@ -206,7 +166,6 @@ export default function App() {
   const handleLogout = () => {
     authService.logout();
     setCurrentUser(null);
-    setActiveLoginRole(null);
     setActiveSubTab('overview');
     // Prevent back navigation to protected pages by replacing state
     window.location.replace('#/login');
@@ -235,7 +194,6 @@ export default function App() {
       <UnifiedLoginPage
         language={language}
         darkMode={darkMode}
-        targetRole={activeLoginRole}
         accessDeniedMessage={accessDeniedMessage}
         onLoginSuccess={handleLoginSuccess}
         onToggleLanguage={() => setLanguage((l) => (l === 'en' ? 'hi' : 'en'))}

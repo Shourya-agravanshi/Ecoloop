@@ -4,18 +4,14 @@ import {
   ArrowRight,
   Eye,
   EyeOff,
-  KeyRound,
   Languages,
   Lock,
   Moon,
   Recycle,
-  Shield,
   ShieldAlert,
   ShieldCheck,
   Sun,
-  Truck,
   User,
-  Users,
 } from 'lucide-react';
 import { authService } from '../../services/auth';
 import type { Language, UserRole } from '../../types';
@@ -23,7 +19,6 @@ import type { Language, UserRole } from '../../types';
 interface UnifiedLoginPageProps {
   language: Language;
   darkMode: boolean;
-  targetRole?: UserRole | null;
   accessDeniedMessage?: string | null;
   onLoginSuccess: (role: UserRole) => void;
   onToggleLanguage: () => void;
@@ -33,13 +28,11 @@ interface UnifiedLoginPageProps {
 export const UnifiedLoginPage: React.FC<UnifiedLoginPageProps> = ({
   language,
   darkMode,
-  targetRole,
   accessDeniedMessage,
   onLoginSuccess,
   onToggleLanguage,
   onToggleDarkMode,
 }) => {
-  const [selectedRole, setSelectedRole] = useState<UserRole | 'auto'>(targetRole || 'auto');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -61,10 +54,9 @@ export const UnifiedLoginPage: React.FC<UnifiedLoginPageProps> = ({
 
     setLoading(true);
 
-    // Simulate authenticating against the authService with brief UI feedback
+    // Auto-detect role and authenticate
     setTimeout(() => {
-      const roleToEnforce = selectedRole === 'auto' ? undefined : selectedRole;
-      const res = authService.login(username, password, roleToEnforce);
+      const res = authService.login(username, password);
       setLoading(false);
 
       if (res.success && res.user) {
@@ -141,77 +133,12 @@ export const UnifiedLoginPage: React.FC<UnifiedLoginPageProps> = ({
               <p className="mt-1 text-xs text-emerald-100/90 max-w-xs mx-auto">
                 {language === 'hi'
                   ? 'अपने अधिकृत डैशबोर्ड में प्रवेश करने के लिए क्रेडेंशियल दर्ज करें।'
-                  : 'Sign in to access your role-specific dashboard (Admin, Worker, or Resident).'}
+                  : 'Enter your credentials to access your dashboard automatically.'}
               </p>
             </div>
 
             {/* Form Body */}
             <div className="p-6 sm:p-8">
-              {/* Role Filter Tabs */}
-              <div className="mb-6">
-                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-2">
-                  Select Role / Portal:
-                </label>
-                <div className="grid grid-cols-4 gap-1.5 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl text-xs font-bold">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedRole('auto');
-                      setError(null);
-                    }}
-                    className={`py-2 rounded-lg transition-all text-center ${
-                      selectedRole === 'auto'
-                        ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-900 dark:text-white'
-                        : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
-                    }`}
-                  >
-                    Auto
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedRole('resident');
-                      setError(null);
-                    }}
-                    className={`py-2 rounded-lg transition-all text-center flex items-center justify-center gap-1 ${
-                      selectedRole === 'resident'
-                        ? 'bg-[#2E7D32] text-white shadow-sm'
-                        : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
-                    }`}
-                  >
-                    <span>Resident</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedRole('worker');
-                      setError(null);
-                    }}
-                    className={`py-2 rounded-lg transition-all text-center flex items-center justify-center gap-1 ${
-                      selectedRole === 'worker'
-                        ? 'bg-amber-600 text-white shadow-sm'
-                        : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
-                    }`}
-                  >
-                    <span>Worker</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedRole('admin');
-                      setError(null);
-                    }}
-                    className={`py-2 rounded-lg transition-all text-center flex items-center justify-center gap-1 ${
-                      selectedRole === 'admin'
-                        ? 'bg-indigo-600 text-white shadow-sm'
-                        : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
-                    }`}
-                  >
-                    <span>Admin</span>
-                  </button>
-                </div>
-              </div>
-
               {/* Error Alert */}
               {error && (
                 <div
@@ -310,13 +237,13 @@ export const UnifiedLoginPage: React.FC<UnifiedLoginPageProps> = ({
                 </div>
               </form>
 
-              {/* Roles Breakdown Info Pill */}
+              {/* Secure Access Footer Info */}
               <div className="mt-6 pt-5 border-t border-slate-100 dark:border-slate-800 text-[11px] text-slate-500 dark:text-slate-400 space-y-1 text-center">
                 <p className="font-semibold text-slate-700 dark:text-slate-300">
                   Role-Based Secure Access
                 </p>
                 <p>
-                  Residents access recycling rewards · Workers manage collection · Admins configure pilots
+                  Automatic routing to Resident, Worker, or Municipal Admin Dashboard upon authentication.
                 </p>
               </div>
             </div>
