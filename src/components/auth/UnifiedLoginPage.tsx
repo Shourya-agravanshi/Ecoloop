@@ -4,6 +4,7 @@ import {
   ArrowRight,
   Eye,
   EyeOff,
+  FileText,
   Languages,
   Lock,
   Moon,
@@ -15,6 +16,7 @@ import {
 } from 'lucide-react';
 import { authService } from '../../services/auth';
 import type { Language, UserRole } from '../../types';
+import { TermsModal } from './TermsModal';
 
 interface UnifiedLoginPageProps {
   language: Language;
@@ -38,6 +40,7 @@ export const UnifiedLoginPage: React.FC<UnifiedLoginPageProps> = ({
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [showTerms, setShowTerms] = useState(false);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -245,11 +248,41 @@ export const UnifiedLoginPage: React.FC<UnifiedLoginPageProps> = ({
                 <p>
                   Automatic routing to Resident, Worker, or Municipal Admin Dashboard upon authentication.
                 </p>
+                <div className="pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowTerms(true)}
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#2E7D32] hover:underline dark:text-emerald-400 cursor-pointer"
+                  >
+                    <FileText className="h-3 w-3" />
+                    <span>{language === 'hi' ? 'नियम एवं शर्तें पढ़ें' : 'Read Terms & Conditions'}</span>
+                  </button>
+                </div>
               </div>
             </div>
           </div>
         </div>
       </main>
+
+      {/* Floating Terms & Conditions Button at Right Bottom Corner */}
+      <div className="fixed bottom-4 right-4 z-40">
+        <button
+          type="button"
+          onClick={() => setShowTerms(true)}
+          className="group flex items-center gap-1.5 rounded-full border border-slate-200 bg-white/95 px-3.5 py-1.5 text-xs font-semibold text-slate-700 shadow-md backdrop-blur-md transition-all hover:border-emerald-600/40 hover:bg-slate-50 hover:text-emerald-800 hover:shadow-lg dark:border-slate-800 dark:bg-slate-900/95 dark:text-slate-300 dark:hover:border-emerald-500/40 dark:hover:bg-slate-800 dark:hover:text-emerald-400 cursor-pointer"
+          title={language === 'hi' ? 'नियम एवं शर्तें देखें' : 'View Terms & Conditions'}
+        >
+          <FileText className="h-3.5 w-3.5 text-[#2E7D32] group-hover:scale-110 transition-transform dark:text-emerald-400" />
+          <span>{language === 'hi' ? 'नियम व शर्तें' : 'Terms & Conditions'}</span>
+        </button>
+      </div>
+
+      {/* Terms and Conditions Modal */}
+      <TermsModal
+        isOpen={showTerms}
+        onClose={() => setShowTerms(false)}
+        language={language}
+      />
     </div>
   );
 };
