@@ -134,12 +134,13 @@ export interface AuthUser {
 export type ComplaintStatus = 'pending' | 'in_progress' | 'resolved' | 'rejected';
 export type ComplaintPriority = 'low' | 'medium' | 'high' | 'urgent';
 export type ComplaintCategory =
-  | 'Missed Doorstep Pickup'
   | 'Kiosk Machine Offline / Full'
+  | 'Community Bin Overflowing'
   | 'Damaged / Missing Bag Rolls'
   | 'Purity Score Dispute'
   | 'Illegal Dumping in Ward'
-  | 'General Inquiry / Other';
+  | 'General Inquiry / Other'
+  | 'Missed Doorstep Pickup';
 
 export interface ComplaintUpdate {
   id: string;

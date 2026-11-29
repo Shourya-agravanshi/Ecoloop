@@ -116,15 +116,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
       page: 'worker' as PageId,
     },
     {
-      id: 'pickups',
-      label: 'Doorstep Pickups',
-      icon: <Truck className="h-4 w-4 shrink-0" />,
-      page: 'worker' as PageId,
-    },
-    {
-      id: 'verify',
-      label: 'Verify Recycling & Points',
-      icon: <Scale className="h-4 w-4 shrink-0" />,
+      id: 'kiosks',
+      label: 'Kiosk Servicing & Stock',
+      icon: <Layers className="h-4 w-4 shrink-0" />,
       page: 'worker' as PageId,
     },
     {

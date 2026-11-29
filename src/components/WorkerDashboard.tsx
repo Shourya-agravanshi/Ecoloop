@@ -11,6 +11,7 @@ import {
   Flame,
   Image,
   IndianRupee,
+  Layers,
   MapPin,
   MessageSquare,
   Package,
@@ -45,23 +46,19 @@ import { store } from '../services/store';
 import type {
   Complaint,
   ComplaintStatus,
+  KioskRecord,
   Language,
-  PickupStatus,
-  PickupTask,
   PointsRuleConfig,
-  RecyclingActivityType,
-  RecyclingVerificationRecord,
   ResidentProfile,
   WorkerProfile,
   WorkerRoleType,
 } from '../types';
-import { RecyclingVerificationModal } from './RecyclingVerificationModal';
 
 interface WorkerDashboardProps {
   language: Language;
   darkMode: boolean;
-  activeSubTab?: 'tasks' | 'pickups' | 'verify' | 'earnings' | 'profile';
-  onSubTabChange?: (tab: 'tasks' | 'pickups' | 'verify' | 'earnings' | 'profile') => void;
+  activeSubTab?: 'tasks' | 'kiosks' | 'earnings' | 'profile';
+  onSubTabChange?: (tab: 'tasks' | 'kiosks' | 'earnings' | 'profile') => void;
 }
 
 export const WorkerDashboard: React.FC<WorkerDashboardProps> = ({
@@ -74,10 +71,10 @@ export const WorkerDashboard: React.FC<WorkerDashboardProps> = ({
   const currentUser = authService.getCurrentUser();
   const workerId = currentUser?.id || 'EL-W-108';
 
-  const [internalTab, setInternalTab] = useState<'tasks' | 'pickups' | 'verify' | 'earnings' | 'profile'>('tasks');
+  const [internalTab, setInternalTab] = useState<'tasks' | 'kiosks' | 'earnings' | 'profile'>('tasks');
   const activeTab = externalSubTab || internalTab;
 
-  const setActiveTab = (tab: 'tasks' | 'pickups' | 'verify' | 'earnings' | 'profile') => {
+  const setActiveTab = (tab: 'tasks' | 'kiosks' | 'earnings' | 'profile') => {
     setInternalTab(tab);
     if (onSubTabChange) onSubTabChange(tab);
   };
@@ -89,17 +86,9 @@ export const WorkerDashboard: React.FC<WorkerDashboardProps> = ({
   const [assignedComplaints, setAssignedComplaints] = useState<Complaint[]>(
     store.getComplaintsForWorker(workerId)
   );
-  const [pickups, setPickups] = useState<PickupTask[]>(store.getPickups());
+  const [kiosks, setKiosks] = useState<KioskRecord[]>(store.getKiosks());
   const [weeklyCommission, setWeeklyCommission] = useState<number>(2140);
   const [taskFilter, setTaskFilter] = useState<'all' | 'pending' | 'in_progress' | 'resolved'>('all');
-
-  // Gamification & Verifications State
-  const [verificationModalOpen, setVerificationModalOpen] = useState(false);
-  const [residents, setResidents] = useState<ResidentProfile[]>(store.getResidents());
-  const [verifications, setVerifications] = useState<RecyclingVerificationRecord[]>(
-    store.getVerifications()
-  );
-  const [pointsConfig, setPointsConfig] = useState<PointsRuleConfig[]>(store.getPointsConfig());
 
   // Update Status Modal
   const [selectedTask, setSelectedTask] = useState<Complaint | null>(null);
@@ -118,45 +107,32 @@ export const WorkerDashboard: React.FC<WorkerDashboardProps> = ({
     const unsubscribe = store.subscribe(() => {
       setWorkerProfile(store.getWorkerById(workerId) || store.getWorkers()[0]);
       setAssignedComplaints(store.getComplaintsForWorker(workerId));
-      setPickups(store.getPickups());
-      setResidents(store.getResidents());
-      setVerifications(store.getVerifications());
-      setPointsConfig(store.getPointsConfig());
+      setKiosks(store.getKiosks());
     });
     return unsubscribe;
   }, [workerId]);
 
-  const handleVerifyContribution = (data: {
-    residentId: string;
-    workerId: string;
-    workerName: string;
-    role: 'worker' | 'admin';
-    activity: RecyclingActivityType;
-    weightKg?: number;
-    notes?: string;
-  }) => {
-    const res = store.verifyContribution(data);
-    if (res.success) {
-      showToast(`🌟 Successfully credited +${res.pointsAwarded} points to resident!`);
-      setVerifications(store.getVerifications());
-    }
-    return res;
+  const handleRestockKiosk = (kioskId: string) => {
+    store.updateKioskStatus(kioskId, true, 50);
+    setKiosks(store.getKiosks());
+    showToast(
+      language === 'hi'
+        ? 'कियोस्क में 50 बैग रीफिल किए गए'
+        : 'Refilled +50 bags into kiosk dispenser'
+    );
   };
 
-  const handleAdvancePickup = (taskId: string) => {
-    const task = pickups.find((p) => p.id === taskId);
-    if (!task) return;
-
-    if (task.status === 'pending') {
-      store.updatePickupStatus(taskId, 'collected');
-      showToast(language === 'hi' ? 'बैग एकत्रित किए गए' : 'Doorstep bags collected');
-    } else if (task.status === 'collected') {
-      store.updatePickupStatus(taskId, 'deposited');
-      setWeeklyCommission((c) => Number((c + task.commissionInr).toFixed(2)));
+  const handleEmptyKiosk = (kioskId: string) => {
+    const k = kiosks.find((item) => item.id === kioskId);
+    if (k) {
+      k.binFillPct = 0;
+      k.lastSync = 'Just now';
+      store.updateKioskStatus(kioskId, true, 0);
+      setKiosks(store.getKiosks());
       showToast(
         language === 'hi'
-          ? `कियोस्क में जमा! +₹${task.commissionInr.toFixed(0)} कमीशन क्रेडिट हुआ`
-          : `Deposited at kiosk! +₹${task.commissionInr.toFixed(0)} instant commission credited`
+          ? 'कियोस्क बिन खाली किया गया और सर्विस रिकॉर्ड की गई'
+          : 'Kiosk compartment cleared and serviced successfully'
       );
     }
   };
@@ -366,28 +342,15 @@ export const WorkerDashboard: React.FC<WorkerDashboardProps> = ({
 
           <button
             type="button"
-            onClick={() => setActiveTab('pickups')}
+            onClick={() => setActiveTab('kiosks')}
             className={`flex items-center gap-2 border-b-2 pb-3 transition-colors whitespace-nowrap ${
-              activeTab === 'pickups'
+              activeTab === 'kiosks'
                 ? 'border-[#2E7D32] text-[#2E7D32] dark:border-emerald-400 dark:text-emerald-400'
                 : 'border-transparent text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
             }`}
           >
-            <Truck className="h-4 w-4" />
-            <span>Doorstep Pickups ({pickups.length})</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('verify')}
-            className={`flex items-center gap-2 border-b-2 pb-3 transition-colors whitespace-nowrap ${
-              activeTab === 'verify'
-                ? 'border-[#2E7D32] text-[#2E7D32] dark:border-emerald-400 dark:text-emerald-400'
-                : 'border-transparent text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
-            }`}
-          >
-            <Scale className="h-4 w-4" />
-            <span>Verify Recycling & Points ({verifications.length})</span>
+            <Layers className="h-4 w-4" />
+            <span>Kiosk Stations & Servicing ({kiosks.length})</span>
           </button>
 
           <button
@@ -553,237 +516,139 @@ export const WorkerDashboard: React.FC<WorkerDashboardProps> = ({
         </section>
       )}
 
-      {/* ===================== TAB 2: DOORSTEP PICKUPS ===================== */}
-      {activeTab === 'pickups' && (
-        <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
-          <div className="mb-5 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <h2 className="font-display text-xl font-bold tracking-tight text-slate-900 dark:text-white">
-                {t.todaysPickupsTitle}
-              </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                {t.todaysPickupsSub}
-              </p>
-            </div>
-            <span className="text-xs font-bold text-[#2E7D32] dark:text-emerald-400">
-              {pickups.filter((p) => p.status === 'deposited').length} of {pickups.length} completed
-            </span>
-          </div>
-
-          <div className="space-y-3">
-            {pickups.map((task) => (
-              <div
-                key={task.id}
-                className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4 transition-colors hover:bg-slate-100/70 sm:flex-row sm:items-center sm:justify-between dark:border-slate-800 dark:bg-slate-800/40 dark:hover:bg-slate-800/70"
-              >
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="font-mono text-xs font-bold text-slate-900 dark:text-white">
-                      {task.id}
-                    </span>
-                    <span className="text-xs font-bold text-slate-700 dark:text-slate-300">
-                      {task.household}
-                    </span>
-                    <span className="text-xs text-slate-500 dark:text-slate-400">
-                      ({task.timeSlot})
-                    </span>
-                  </div>
-                  <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
-                    {task.address} · {task.ward}
-                  </p>
-                  <div className="mt-1.5 flex items-center gap-3 text-xs font-semibold">
-                    <span className="text-[#2E7D32] dark:text-emerald-400">
-                      {task.greenBags} Green
-                    </span>
-                    <span className="text-slate-400">·</span>
-                    <span className="text-[#1565C0] dark:text-blue-400">
-                      {task.blueBags} Blue
-                    </span>
-                    <span className="text-slate-400">·</span>
-                    <span className="font-bold text-slate-800 dark:text-slate-200">
-                      {task.estWeightKg} kg · +₹{task.commissionInr}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => setVerificationModalOpen(true)}
-                    className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-800 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300"
-                  >
-                    <Scale className="h-3.5 w-3.5" />
-                    <span>Verify Points</span>
-                  </button>
-
-                  {task.status === 'pending' && (
-                    <button
-                      type="button"
-                      onClick={() => handleAdvancePickup(task.id)}
-                      className="min-h-[40px] rounded-xl bg-[#1565C0] px-4 py-2 text-xs font-bold text-white hover:bg-[#104f99]"
-                    >
-                      {t.markCollected}
-                    </button>
-                  )}
-                  {task.status === 'collected' && (
-                    <button
-                      type="button"
-                      onClick={() => handleAdvancePickup(task.id)}
-                      className="min-h-[40px] rounded-xl bg-[#2E7D32] px-4 py-2 text-xs font-bold text-white hover:bg-[#246327]"
-                    >
-                      {t.markDeposited}
-                    </button>
-                  )}
-                  {task.status === 'deposited' && (
-                    <span className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-bold text-[#2E7D32] dark:border-emerald-800/60 dark:bg-emerald-950/50 dark:text-emerald-300">
-                      <CheckCircle2 className="h-4 w-4" />
-                      <span>+₹{task.commissionInr.toFixed(0)} Credited</span>
-                    </span>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {/* ===================== TAB: VERIFY RECYCLING & POINTS ===================== */}
-      {activeTab === 'verify' && (
-        <div className="space-y-6">
-          {/* Action Hero Header */}
-          <div className="rounded-3xl border border-slate-200 bg-gradient-to-r from-emerald-800 via-teal-800 to-slate-900 p-6 text-white shadow-lg sm:p-8">
-            <div className="flex flex-col gap-6 md:flex-row md:items-center md:justify-between">
-              <div className="space-y-2 max-w-xl">
-                <div className="inline-flex items-center gap-2 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold text-emerald-200">
-                  <Scale className="h-3.5 w-3.5 text-amber-300" />
-                  <span>Doorstep & MRF Material Verification</span>
-                </div>
-                <h2 className="text-2xl font-extrabold tracking-tight">
-                  Verify Resident Recycling & Award Points
-                </h2>
-                <p className="text-xs text-emerald-100/90 leading-relaxed sm:text-sm">
-                  Weigh plastic, paper, glass, and metal collected from society households. Points are
-                  instantly credited to resident profiles and reflect live on the community leaderboard.
-                </p>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setVerificationModalOpen(true)}
-                className="flex items-center justify-center gap-2 rounded-2xl bg-amber-500 px-6 py-3.5 text-xs font-extrabold text-white shadow-xl transition hover:bg-amber-600 shrink-0"
-              >
-                <Plus className="h-4 w-4" />
-                <span>Verify New Contribution</span>
-              </button>
-            </div>
-
-            {/* Quick Metrics */}
-            <div className="mt-8 grid grid-cols-1 gap-4 border-t border-emerald-700/50 pt-6 sm:grid-cols-3">
-              <div className="rounded-2xl bg-white/10 p-4 backdrop-blur-sm">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-200 block">
-                  Verifications Logged
-                </span>
-                <span className="text-2xl font-extrabold font-mono text-white mt-1 block">
-                  {verifications.length} Contributions
-                </span>
-              </div>
-              <div className="rounded-2xl bg-white/10 p-4 backdrop-blur-sm">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-200 block">
-                  Total Recycled Waste Weighed
-                </span>
-                <span className="text-2xl font-extrabold font-mono text-white mt-1 block">
-                  {verifications.reduce((sum, v) => sum + (v.weightKg || 0), 0).toFixed(1)} kg
-                </span>
-              </div>
-              <div className="rounded-2xl bg-white/10 p-4 backdrop-blur-sm">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-200 block">
-                  Points Credited to Residents
-                </span>
-                <span className="text-2xl font-extrabold font-mono text-amber-300 mt-1 block">
-                  ★ {verifications.reduce((sum, v) => sum + (v.pointsAwarded || 0), 0)} pts
-                </span>
-              </div>
-            </div>
-          </div>
-
-          {/* Verification Audit Table */}
-          <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900 shadow-sm">
+      {/* ===================== TAB 2: KIOSK STATIONS & SERVICING ===================== */}
+      {activeTab === 'kiosks' && (
+        <section className="space-y-6">
+          <div className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900 shadow-sm">
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
               <div>
-                <h3 className="font-display text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                  <FileCheck className="h-5 w-5 text-emerald-600" />
-                  Recent Recycling Verification Audit Log
-                </h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Certified entries with weight measurements, activity type, and awarded points
+                <h2 className="font-display text-xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2">
+                  <Layers className="h-5 w-5 text-[#2E7D32]" />
+                  <span>Kiosk Stations & Waste Compartments ({kiosks.length})</span>
+                </h2>
+                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                  Monitor automated kiosk fill capacity, restock biodegradable/non-biodegradable bag rolls, and log servicing.
                 </p>
               </div>
 
-              <button
-                type="button"
-                onClick={() => setVerificationModalOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white shadow-sm hover:bg-emerald-700 transition"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                <span>Add Verification</span>
-              </button>
+              <div className="flex items-center gap-2">
+                <span className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
+                  {kiosks.filter((k) => k.online).length} of {kiosks.length} Online
+                </span>
+              </div>
             </div>
 
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-400">
-                    <th className="py-3 px-4">Resident & Flat</th>
-                    <th className="py-3 px-4">Activity / Material</th>
-                    <th className="py-3 px-4 text-center">Weight</th>
-                    <th className="py-3 px-4 text-right">Points Credited</th>
-                    <th className="py-3 px-4">Verified By</th>
-                    <th className="py-3 px-4">Date & Time</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-700/60 text-xs">
-                  {verifications.map((record) => (
-                    <tr key={record.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
-                      <td className="py-3 px-4">
-                        <p className="font-bold text-slate-900 dark:text-white">
-                          {record.residentName}
-                        </p>
-                        <p className="text-[11px] text-slate-400">
-                          {record.flatNumber} · {record.society}
-                        </p>
-                      </td>
-                      <td className="py-3 px-4">
-                        <span className="inline-block rounded-md bg-emerald-100 px-2 py-0.5 font-bold uppercase text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 text-[10px]">
-                          {record.activity.replace('_', ' ')}
-                        </span>
-                        {record.notes && (
-                          <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 italic line-clamp-1">
-                            {record.notes}
+            <div className="mt-6 grid grid-cols-1 md:grid-cols-2 gap-4">
+              {kiosks.map((kiosk) => {
+                const isFull = kiosk.binFillPct >= 85;
+
+                return (
+                  <div
+                    key={kiosk.id}
+                    className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs transition-all hover:border-[#2E7D32]/40 dark:border-slate-800 dark:bg-slate-900 flex flex-col justify-between"
+                  >
+                    <div>
+                      <div className="flex items-start justify-between">
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono text-xs font-bold text-slate-900 dark:text-white">
+                              {kiosk.id}
+                            </span>
+                            <span
+                              className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                                kiosk.online
+                                  ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                                  : 'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300'
+                              }`}
+                            >
+                              {kiosk.online ? 'Online' : 'Offline'}
+                            </span>
+                            {isFull && (
+                              <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-bold text-rose-800 dark:bg-rose-950 dark:text-rose-300">
+                                Bin Full
+                              </span>
+                            )}
+                          </div>
+                          <h3 className="mt-2 text-base font-bold text-slate-900 dark:text-white">
+                            {kiosk.location}
+                          </h3>
+                          <p className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-1 mt-0.5">
+                            <MapPin className="h-3.5 w-3.5 text-slate-400" />
+                            <span>{kiosk.ward}</span>
                           </p>
-                        )}
-                      </td>
-                      <td className="py-3 px-4 text-center font-mono font-semibold text-slate-700 dark:text-slate-300">
-                        {record.weightKg ? `${record.weightKg.toFixed(1)} kg` : '—'}
-                      </td>
-                      <td className="py-3 px-4 text-right">
-                        <span className="font-mono font-extrabold text-emerald-600 dark:text-emerald-400">
-                          +{record.pointsAwarded} pts
-                        </span>
-                      </td>
-                      <td className="py-3 px-4 text-slate-600 dark:text-slate-300">
-                        {record.verifiedByWorkerName}
-                      </td>
-                      <td className="py-3 px-4 text-slate-400 font-mono text-[11px]">
-                        {new Date(record.timestamp).toLocaleDateString()}{' '}
-                        {new Date(record.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+                        </div>
+                      </div>
+
+                      {/* Fill Level Meter */}
+                      <div className="mt-4 space-y-1.5">
+                        <div className="flex justify-between text-xs">
+                          <span className="font-semibold text-slate-600 dark:text-slate-400">Waste Bin Fill Level:</span>
+                          <span className={`font-mono font-bold ${isFull ? 'text-rose-600 dark:text-rose-400' : 'text-slate-900 dark:text-white'}`}>
+                            {kiosk.binFillPct}% Full
+                          </span>
+                        </div>
+                        <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+                          <div
+                            className={`h-full transition-all ${
+                              isFull
+                                ? 'bg-rose-500'
+                                : kiosk.binFillPct > 60
+                                ? 'bg-amber-500'
+                                : 'bg-[#2E7D32]'
+                            }`}
+                            style={{ width: `${kiosk.binFillPct}%` }}
+                          />
+                        </div>
+                      </div>
+
+                      {/* Bag Stock Counters */}
+                      <div className="mt-4 grid grid-cols-2 gap-2 text-xs">
+                        <div className="rounded-xl bg-emerald-50/70 p-3 dark:bg-emerald-950/20 border border-emerald-100 dark:border-emerald-900/40">
+                          <span className="block text-[10px] font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-300">
+                            Green Bags (Wet)
+                          </span>
+                          <span className="font-mono text-base font-extrabold text-emerald-900 dark:text-emerald-200 mt-0.5 block">
+                            {kiosk.greenBagStock} rolls
+                          </span>
+                        </div>
+                        <div className="rounded-xl bg-blue-50/70 p-3 dark:bg-blue-950/20 border border-blue-100 dark:border-blue-900/40">
+                          <span className="block text-[10px] font-bold uppercase tracking-wider text-blue-800 dark:text-blue-300">
+                            Blue Bags (Dry)
+                          </span>
+                          <span className="font-mono text-base font-extrabold text-blue-900 dark:text-blue-200 mt-0.5 block">
+                            {kiosk.blueBagStock} rolls
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="mt-3 text-[11px] text-slate-400">
+                        Last Serviced: {kiosk.lastSync}
+                      </div>
+                    </div>
+
+                    {/* Worker Action Buttons */}
+                    <div className="mt-5 pt-4 border-t border-slate-100 dark:border-slate-800/80 flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleRestockKiosk(kiosk.id)}
+                        className="flex-1 rounded-xl bg-[#2E7D32] px-3 py-2 text-xs font-bold text-white shadow-xs hover:bg-emerald-800 transition"
+                      >
+                        + Restock Bags (+50)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleEmptyKiosk(kiosk.id)}
+                        className="flex-1 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 transition"
+                      >
+                        Empty Bin (Clear)
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
-          </section>
-        </div>
+          </div>
+        </section>
       )}
 
       {/* ===================== TAB 3: EARNINGS & STATS ===================== */}
@@ -847,7 +712,7 @@ export const WorkerDashboard: React.FC<WorkerDashboardProps> = ({
                 {workerProfile?.completedTasksCount || 148}
               </div>
               <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                Doorstep pickups and community issue tickets closed
+                Kiosk maintenance rounds and community issue tickets closed
               </p>
               <div className="mt-4 border-t border-slate-100 pt-3 text-xs font-semibold text-[#2E7D32] dark:border-slate-800 dark:text-emerald-400">
                 Quality Rating: 4.9 / 5.0 (Zone Rank #1)
@@ -1097,17 +962,6 @@ export const WorkerDashboard: React.FC<WorkerDashboardProps> = ({
         </div>
       )}
 
-      {/* Recycling Verification & Points Modal */}
-      <RecyclingVerificationModal
-        isOpen={verificationModalOpen}
-        onClose={() => setVerificationModalOpen(false)}
-        residents={residents}
-        pointsConfig={pointsConfig}
-        workerId={workerId}
-        workerName={workerProfile?.name || 'Worker'}
-        userRole="worker"
-        onVerify={handleVerifyContribution}
-      />
     </div>
   );
 };

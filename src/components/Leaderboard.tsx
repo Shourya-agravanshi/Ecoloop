@@ -197,8 +197,8 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
             </button>
           </div>
           <p className="text-xs text-slate-600 dark:text-slate-300">
-            Points are awarded strictly after verification by an authorized worker or pilot admin.
-            Weights are weighed at doorstep or kiosks.
+            Points are awarded automatically upon deposit verification by AI kiosks or certified by pilot administration.
+            Weights are measured at society deposit kiosks.
           </p>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2">
             {pointsConfig.map((rule) => (

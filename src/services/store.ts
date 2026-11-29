@@ -1423,6 +1423,14 @@ class AppStore {
     notes?: string;
     proofPhoto?: string;
   }): { success: boolean; record?: RecyclingVerificationRecord; pointsAwarded: number; error?: string } {
+    if (params.role !== 'admin') {
+      return {
+        success: false,
+        pointsAwarded: 0,
+        error: 'Permission Denied: Field workers do not have permission to verify resident recycling. Contributions must be certified by pilot administrators or automated kiosks.',
+      };
+    }
+
     const resident = this.residents.find((r) => r.id === params.residentId);
     if (!resident) {
       return { success: false, pointsAwarded: 0, error: 'Resident not found' };

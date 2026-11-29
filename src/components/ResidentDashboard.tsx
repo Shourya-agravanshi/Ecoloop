@@ -144,7 +144,7 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
 
   // New Complaint Modal state
   const [newComplaintModalOpen, setNewComplaintModalOpen] = useState(false);
-  const [complaintCategory, setComplaintCategory] = useState<ComplaintCategory>('Missed Doorstep Pickup');
+  const [complaintCategory, setComplaintCategory] = useState<ComplaintCategory>('Kiosk Machine Offline / Full');
   const [complaintTitle, setComplaintTitle] = useState('');
   const [complaintDescription, setComplaintDescription] = useState('');
   const [complaintPriority, setComplaintPriority] = useState<ComplaintPriority>('medium');
@@ -827,10 +827,10 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
           <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <h2 className="font-display text-xl font-bold tracking-tight text-slate-900 dark:text-white">
-                My Reported Issues & Doorstep Requests ({complaints.length})
+                My Reported Issues & Service Requests ({complaints.length})
               </h2>
               <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                Track real-time progress, worker dispatch, and completion proof for your household
+                Track real-time progress, worker dispatch, and completion proof for your community
               </p>
             </div>
 
@@ -870,7 +870,7 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
                 No requests found in this category
               </p>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                You can submit a missed pickup or dispenser issue anytime.
+                You can submit a kiosk malfunction, bag roll refill, or deposit issue anytime.
               </p>
             </div>
           ) : (
@@ -1186,8 +1186,8 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
                   onChange={(e) => setComplaintCategory(e.target.value as ComplaintCategory)}
                   className="mt-1 block w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#2E7D32] focus:outline-hidden dark:border-slate-700 dark:bg-slate-800 dark:text-white"
                 >
-                  <option value="Missed Doorstep Pickup">Missed Doorstep Pickup</option>
                   <option value="Kiosk Machine Offline / Full">Kiosk Machine Offline / Full</option>
+                  <option value="Community Bin Overflowing">Community Bin Overflowing</option>
                   <option value="Damaged / Missing Bag Rolls">Damaged / Missing Bag Rolls</option>
                   <option value="Purity Score Dispute">Purity Score Dispute</option>
                   <option value="Illegal Dumping in Ward">Illegal Dumping in Ward</option>
@@ -1204,7 +1204,7 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
                   required
                   value={complaintTitle}
                   onChange={(e) => setComplaintTitle(e.target.value)}
-                  placeholder="e.g. Morning 8:30 AM collection was missed"
+                  placeholder="e.g. Society kiosk dispenser is out of green bags"
                   className="mt-1 block w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#2E7D32] focus:outline-hidden dark:border-slate-700 dark:bg-slate-800 dark:text-white"
                 />
               </div>
