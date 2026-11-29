@@ -430,6 +430,16 @@ export const INITIAL_NOTIFICATIONS: AppNotification[] = [
     linkId: 'CMP-2026-079',
   },
   {
+    id: 'NOTIF-4B',
+    recipientRole: 'admin',
+    title: '⚠️ Low Bag Stock Alert: K-BLR-04',
+    message: 'Domlur Flyover Market (Ward 15) dispenser has only 34 Green and 28 Blue rolls remaining. Please alert field worker to refill.',
+    timestamp: '2026-11-29T08:30:00.000Z',
+    read: false,
+    type: 'alert',
+    linkId: 'K-BLR-04',
+  },
+  {
     id: 'NOTIF-5',
     recipientRole: 'resident',
     recipientId: 'RES-1042',
@@ -1325,9 +1335,129 @@ class AppStore {
         kiosk.greenBagStock = Math.max(0, kiosk.greenBagStock + bagStockChange);
         kiosk.blueBagStock = Math.max(0, kiosk.blueBagStock + bagStockChange);
       }
+      kiosk.lastSync = 'Just now';
+
+      // Check for low bag stock alert (< 40 rolls)
+      const isLowStock = kiosk.greenBagStock < 40 || kiosk.blueBagStock < 40;
+      if (isLowStock) {
+        const existingAlert = this.notifications.find(
+          (n) => n.recipientRole === 'admin' && n.linkId === kiosk.id && !n.read
+        );
+        if (!existingAlert) {
+          this.addNotification({
+            recipientRole: 'admin',
+            title: `⚠️ Kiosk Bag Roll Depletion Alert: ${kiosk.id}`,
+            message: `${kiosk.location} (${kiosk.ward}) has only ${kiosk.greenBagStock} Green and ${kiosk.blueBagStock} Blue rolls remaining. Please alert field worker to refill.`,
+            timestamp: new Date().toISOString(),
+            read: false,
+            type: 'alert',
+            linkId: kiosk.id,
+          });
+        }
+      } else {
+        // If stock is replenished (>= 40), resolve any active refill tasks for this kiosk
+        const relatedTasks = this.complaints.filter(
+          (c) =>
+            c.category === 'Damaged / Missing Bag Rolls' &&
+            c.title.includes(kiosk.id) &&
+            c.status !== 'resolved'
+        );
+        relatedTasks.forEach((task) => {
+          this.updateComplaintStatus(
+            task.id,
+            'resolved',
+            `Kiosk dispenser restocked (+50 rolls). Current stock: ${kiosk.greenBagStock} Green / ${kiosk.blueBagStock} Blue rolls.`,
+            undefined,
+            'worker',
+            task.assignedWorkerName || 'Field Attendant'
+          );
+        });
+      }
+
       this.save('kiosks', this.kiosks);
       this.notify();
     }
+  }
+
+  public dispatchWorkerToRefillKiosk(
+    kioskId: string,
+    workerId: string,
+    adminNotes?: string
+  ): { success: boolean; complaintId?: string; error?: string } {
+    const kiosk = this.kiosks.find((k) => k.id === kioskId);
+    if (!kiosk) {
+      return { success: false, error: 'Kiosk not found' };
+    }
+    const worker = this.workers.find((w) => w.id === workerId);
+    if (!worker) {
+      return { success: false, error: 'Worker not found' };
+    }
+
+    const nextNum = this.complaints.length + 82;
+    const complaintId = `CMP-2026-${String(nextNum).padStart(3, '0')}`;
+    const now = new Date().toISOString();
+
+    const newComplaint: Complaint = {
+      id: complaintId,
+      residentId: 'ADMIN-SYS',
+      residentName: 'Municipal Administrator',
+      residentPhone: '+91 80 2266 0000',
+      residentAddress: `${kiosk.location}, ${kiosk.ward}`,
+      ward: kiosk.ward,
+      category: 'Damaged / Missing Bag Rolls',
+      title: `Emergency Bag Roll Refill: ${kiosk.id} (${kiosk.location})`,
+      description: `Bags inside dispenser are depleted (${kiosk.greenBagStock} Green, ${kiosk.blueBagStock} Blue remaining). Attendant must immediately dispatch and refill +50 biodegradable & dry bag rolls.${
+        adminNotes ? ` Admin note: ${adminNotes}` : ''
+      }`,
+      priority: 'urgent',
+      status: 'in_progress',
+      createdAt: now,
+      updatedAt: now,
+      assignedWorkerId: worker.id,
+      assignedWorkerName: worker.name,
+      assignedAt: now,
+      workerNotes: `Refill order issued by Municipal Admin. Assigned to ${worker.name}.`,
+      updates: [
+        {
+          id: `UPD-${Date.now()}-1`,
+          timestamp: now,
+          authorRole: 'admin',
+          authorName: 'Municipal Administrator',
+          message: `Automated alert triggered: Low bag roll stock at ${kiosk.id}. Dispatched ${worker.name} (${worker.role}) for immediate bag replenishment.`,
+        },
+      ],
+    };
+
+    worker.assignedTasksCount += 1;
+    this.complaints = [newComplaint, ...this.complaints];
+    this.save('complaints', this.complaints);
+    this.save('workers', this.workers);
+
+    // Notify assigned Worker
+    this.addNotification({
+      recipientRole: 'worker',
+      recipientId: worker.id,
+      title: `🚨 Urgent Task: Restock Bag Rolls at ${kiosk.id}`,
+      message: `Dispenser bags are depleted at ${kiosk.location} (${kiosk.ward}). Please visit the kiosk and load 50 fresh rolls immediately.`,
+      timestamp: now,
+      read: false,
+      type: 'complaint_assigned',
+      linkId: complaintId,
+    });
+
+    // Notify Admin confirmation
+    this.addNotification({
+      recipientRole: 'admin',
+      title: `Worker Dispatched: ${worker.name} → ${kiosk.id}`,
+      message: `Refill order ${complaintId} dispatched to ${worker.name} for ${kiosk.location}.`,
+      timestamp: now,
+      read: false,
+      type: 'status_updated',
+      linkId: complaintId,
+    });
+
+    this.notify();
+    return { success: true, complaintId };
   }
 
   // --- Flagged Bags ---

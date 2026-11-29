@@ -118,6 +118,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [assignNotes, setAssignNotes] = useState('');
   const [assignPriority, setAssignPriority] = useState<ComplaintPriority>('medium');
 
+  // Kiosk Bag Refill Dispatch Modal
+  const [refillModalKiosk, setRefillModalKiosk] = useState<KioskRecord | null>(null);
+  const [refillWorkerId, setRefillWorkerId] = useState('');
+  const [refillAdminNotes, setRefillAdminNotes] = useState('');
+
   const [detailComplaint, setDetailComplaint] = useState<Complaint | null>(null);
   const [addCommentText, setAddCommentText] = useState('');
 
@@ -278,6 +283,48 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         : `Complaint ${assignModalComplaint.id} assigned to ${workerObj?.name || selectedWorkerId}`
     );
     setAssignModalComplaint(null);
+  };
+
+  const handleOpenRefillModal = (kiosk: KioskRecord) => {
+    setRefillModalKiosk(kiosk);
+    // Auto-select worker assigned to this ward or first active worker
+    const matchedWorker =
+      workers.find((w) => kiosk.ward.includes('15') ? w.zone.includes('15') : w.zone.includes('14')) ||
+      workers[0];
+    setRefillWorkerId(matchedWorker?.id || workers[0]?.id || '');
+    setRefillAdminNotes(`Urgent dispenser restock: Remaining stock is ${kiosk.greenBagStock} Green / ${kiosk.blueBagStock} Blue rolls.`);
+  };
+
+  const handleConfirmRefillDispatch = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!refillModalKiosk || !refillWorkerId) return;
+
+    const res = store.dispatchWorkerToRefillKiosk(
+      refillModalKiosk.id,
+      refillWorkerId,
+      refillAdminNotes.trim() || undefined
+    );
+
+    if (res.success) {
+      const workerObj = workers.find((w) => w.id === refillWorkerId);
+      showToast(
+        language === 'hi'
+          ? `अलर्ट भेजा गया: ${workerObj?.name || refillWorkerId} को कियोस्क ${refillModalKiosk.id} रीफिल का कार्य सौंपा गया`
+          : `Dispatch sent: ${workerObj?.name || 'Worker'} assigned to refill bags at ${refillModalKiosk.id}`
+      );
+      setRefillModalKiosk(null);
+    } else {
+      showToast(res.error || 'Failed to dispatch worker');
+    }
+  };
+
+  const handleSimulateBagUsage = (kioskId: string) => {
+    store.updateKioskStatus(kioskId, true, -15);
+    showToast(
+      language === 'hi'
+        ? 'कियोस्क में 15 बैग उपयोग सिमुलेट किए गए'
+        : 'Simulated 15 bags dispensed from kiosk'
+    );
   };
 
   const handleAddComment = (e: React.FormEvent) => {
@@ -899,6 +946,54 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </section>
           </div>
 
+          {/* Low Bag Stock Alert Banner for Machine Dispensers */}
+          {(() => {
+            const lowStockKiosks = kiosks.filter((k) => k.greenBagStock < 40 || k.blueBagStock < 40);
+            if (lowStockKiosks.length === 0) return null;
+
+            return (
+              <div className="rounded-2xl border-2 border-amber-400 bg-amber-50/90 p-5 dark:border-amber-700/80 dark:bg-amber-950/40 shadow-sm animate-pulse-subtle">
+                <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+                  <div className="flex items-start gap-3.5">
+                    <div className="rounded-xl bg-amber-500 p-2.5 text-white shadow-xs">
+                      <AlertTriangle className="h-6 w-6" />
+                    </div>
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="rounded-md bg-amber-200/80 px-2 py-0.5 text-[11px] font-bold text-amber-900 dark:bg-amber-900 dark:text-amber-200">
+                          ATTENTION REQUIRED ({lowStockKiosks.length} KIOSK{lowStockKiosks.length > 1 ? 'S' : ''})
+                        </span>
+                        <span className="text-xs font-semibold text-amber-700 dark:text-amber-300">
+                          Automated Dispenser Bag Depletion
+                        </span>
+                      </div>
+                      <h3 className="mt-1 font-display text-base font-bold text-amber-950 dark:text-amber-100">
+                        Bags inside kiosk machine are running out — dispatch worker to refill roll cartridges
+                      </h3>
+                      <p className="mt-0.5 text-xs text-amber-800 dark:text-amber-300">
+                        {lowStockKiosks.map((k) => `${k.id} (${k.location} - ${k.greenBagStock}G / ${k.blueBagStock}B left)`).join(' · ')}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    {lowStockKiosks.slice(0, 2).map((k) => (
+                      <button
+                        key={k.id}
+                        type="button"
+                        onClick={() => handleOpenRefillModal(k)}
+                        className="inline-flex items-center gap-2 rounded-xl bg-amber-600 px-4 py-2.5 text-xs font-bold text-white shadow-xs hover:bg-amber-700 transition"
+                      >
+                        <Truck className="h-4 w-4" />
+                        <span>Alert Worker for {k.id}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+
           {/* Kiosks Status Table */}
           <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
             <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -933,72 +1028,143 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </div>
 
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[680px] text-left text-sm">
+              <table className="w-full min-w-[760px] text-left text-sm">
                 <thead>
                   <tr className="border-b border-slate-200 text-xs font-semibold text-slate-500 dark:border-slate-800 dark:text-slate-400">
                     <th className="py-3 pr-4">{t.colKioskId}</th>
                     <th className="px-4 py-3">{t.colLocation}</th>
                     <th className="px-4 py-3">{t.colBagStock}</th>
                     <th className="px-4 py-3">{t.colBinFill}</th>
-                    <th className="py-3 pl-4 text-right">{t.colStatus}</th>
+                    <th className="px-4 py-3">{t.colStatus}</th>
+                    <th className="py-3 pl-4 text-right">{t.colActions}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-                  {filteredKiosks.map((kiosk) => (
-                    <tr
-                      key={kiosk.id}
-                      className="transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/50"
-                    >
-                      <td className="font-mono-num py-3.5 pr-4 font-bold text-slate-900 dark:text-white">
-                        {kiosk.id}
-                      </td>
-                      <td className="px-4 py-3.5">
-                        <p className="font-medium text-slate-900 dark:text-white">{kiosk.location}</p>
-                        <p className="text-xs text-slate-500 dark:text-slate-400">
-                          {kiosk.ward} · {kiosk.lastSync}
-                        </p>
-                      </td>
-                      <td className="font-mono-num px-4 py-3.5 text-xs font-semibold">
-                        <span className="text-[#2E7D32] dark:text-emerald-400">
-                          {kiosk.greenBagStock} Green
-                        </span>
-                        <span className="mx-2 text-slate-400">·</span>
-                        <span className="text-[#1565C0] dark:text-blue-400">
-                          {kiosk.blueBagStock} Blue
-                        </span>
-                      </td>
-                      <td className="px-4 py-3.5">
-                        <div className="flex items-center gap-3">
-                          <div className="h-2 w-28 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
-                            <div
-                              className={`h-full rounded-full ${
-                                kiosk.binFillPct >= 85
-                                  ? 'bg-amber-600'
-                                  : 'bg-[#1565C0]'
-                              }`}
-                              style={{ width: `${kiosk.binFillPct}%` }}
-                            />
+                  {filteredKiosks.map((kiosk) => {
+                    const isLowBagStock = kiosk.greenBagStock < 40 || kiosk.blueBagStock < 40;
+                    const hasActiveRefill = complaints.some(
+                      (c) =>
+                        c.category === 'Damaged / Missing Bag Rolls' &&
+                        c.title.includes(kiosk.id) &&
+                        c.status !== 'resolved'
+                    );
+
+                    return (
+                      <tr
+                        key={kiosk.id}
+                        className={`transition-colors ${
+                          isLowBagStock
+                            ? 'bg-amber-50/40 dark:bg-amber-950/20 hover:bg-amber-50/70 dark:hover:bg-amber-950/30'
+                            : 'hover:bg-slate-50 dark:hover:bg-slate-800/50'
+                        }`}
+                      >
+                        <td className="font-mono-num py-3.5 pr-4 font-bold text-slate-900 dark:text-white">
+                          <div className="flex items-center gap-1.5">
+                            <span>{kiosk.id}</span>
+                            {isLowBagStock && (
+                              <span
+                                title="Low bag dispenser stock alert"
+                                className="inline-flex items-center justify-center rounded-full bg-amber-500 p-0.5 text-white"
+                              >
+                                <AlertTriangle className="h-3 w-3" />
+                              </span>
+                            )}
                           </div>
-                          <span className="font-mono-num text-xs font-bold text-slate-700 dark:text-slate-300">
-                            {kiosk.binFillPct}%
-                          </span>
-                        </div>
-                      </td>
-                      <td className="py-3.5 pl-4 text-right">
-                        {kiosk.online ? (
-                          <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#2E7D32] dark:text-emerald-400">
-                            <Wifi className="h-4 w-4" />
-                            <span>{t.onlineLabel}</span>
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-red-700 dark:text-red-400">
-                            <WifiOff className="h-4 w-4" />
-                            <span>{t.offlineLabel}</span>
-                          </span>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
+                        </td>
+                        <td className="px-4 py-3.5">
+                          <p className="font-medium text-slate-900 dark:text-white">{kiosk.location}</p>
+                          <p className="text-xs text-slate-500 dark:text-slate-400">
+                            {kiosk.ward} · {kiosk.lastSync}
+                          </p>
+                        </td>
+                        <td className="font-mono-num px-4 py-3.5 text-xs font-semibold">
+                          <div className="space-y-1">
+                            <div className="flex items-center gap-2">
+                              <span className="text-[#2E7D32] dark:text-emerald-400">
+                                {kiosk.greenBagStock} Green
+                              </span>
+                              <span className="text-slate-400">·</span>
+                              <span className="text-[#1565C0] dark:text-blue-400">
+                                {kiosk.blueBagStock} Blue
+                              </span>
+                            </div>
+                            {isLowBagStock ? (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-bold text-rose-800 dark:bg-rose-950/80 dark:text-rose-300">
+                                <AlertCircle className="h-3 w-3" />
+                                <span>Low Stock ({kiosk.greenBagStock < 40 ? 'Green' : ''}{kiosk.greenBagStock < 40 && kiosk.blueBagStock < 40 ? ' & ' : ''}{kiosk.blueBagStock < 40 ? 'Blue' : ''})</span>
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-700 dark:text-emerald-400">
+                                <CheckCircle2 className="h-3 w-3" />
+                                <span>Stock OK</span>
+                              </span>
+                            )}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3.5">
+                          <div className="flex items-center gap-3">
+                            <div className="h-2 w-28 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+                              <div
+                                className={`h-full rounded-full ${
+                                  kiosk.binFillPct >= 85
+                                    ? 'bg-amber-600'
+                                    : 'bg-[#1565C0]'
+                                }`}
+                                style={{ width: `${kiosk.binFillPct}%` }}
+                              />
+                            </div>
+                            <span className="font-mono-num text-xs font-bold text-slate-700 dark:text-slate-300">
+                              {kiosk.binFillPct}%
+                            </span>
+                          </div>
+                        </td>
+                        <td className="px-4 py-3.5">
+                          {kiosk.online ? (
+                            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#2E7D32] dark:text-emerald-400">
+                              <Wifi className="h-4 w-4" />
+                              <span>{t.onlineLabel}</span>
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-red-700 dark:text-red-400">
+                              <WifiOff className="h-4 w-4" />
+                              <span>{t.offlineLabel}</span>
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-3.5 pl-4 text-right">
+                          <div className="flex items-center justify-end gap-2">
+                            {isLowBagStock ? (
+                              hasActiveRefill ? (
+                                <span className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-bold text-amber-800 dark:border-amber-900 dark:bg-amber-950/60 dark:text-amber-300">
+                                  <Truck className="h-3.5 w-3.5" />
+                                  <span>Worker In-Transit</span>
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenRefillModal(kiosk)}
+                                  className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-bold text-white shadow-xs hover:bg-amber-700 transition"
+                                >
+                                  <Truck className="h-3.5 w-3.5" />
+                                  <span>Alert Worker to Refill</span>
+                                </button>
+                              )
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => handleSimulateBagUsage(kiosk.id)}
+                                title="Simulate resident dispensing 15 bag rolls"
+                                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-600 hover:border-slate-300 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                              >
+                                <Package className="h-3 w-3" />
+                                <span>Use 15 Bags</span>
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -1929,6 +2095,115 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </div>
           </div>
         </section>
+      )}
+
+      {/* ===================== KIOSK BAG REFILL DISPATCH MODAL ===================== */}
+      {refillModalKiosk && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-slate-900">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3 dark:border-slate-800">
+              <div className="flex items-center gap-2.5">
+                <div className="rounded-xl bg-amber-500 p-2 text-white">
+                  <Truck className="h-5 w-5" />
+                </div>
+                <div>
+                  <h3 className="font-display text-lg font-bold text-slate-900 dark:text-white">
+                    Alert Worker for Bag Refill
+                  </h3>
+                  <p className="font-mono text-xs text-slate-500 dark:text-slate-400">
+                    {refillModalKiosk.id} · {refillModalKiosk.location} ({refillModalKiosk.ward})
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setRefillModalKiosk(null)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-800"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            {/* Current Stock Snapshot */}
+            <div className="mt-4 rounded-xl bg-amber-50/70 p-3.5 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/50">
+              <div className="flex items-center justify-between text-xs font-bold text-amber-900 dark:text-amber-200">
+                <span>Current Dispenser Stock Status:</span>
+                <span className="font-mono text-[11px] uppercase tracking-wider text-rose-600 dark:text-rose-400">
+                  Depleted (&lt; 40 rolls)
+                </span>
+              </div>
+              <div className="mt-2 grid grid-cols-2 gap-2 text-xs">
+                <div className="rounded-lg bg-white p-2.5 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+                  <span className="text-[10px] uppercase font-bold text-emerald-700 dark:text-emerald-400 block">
+                    Green Wet Waste Rolls
+                  </span>
+                  <span className="font-mono text-base font-extrabold text-slate-900 dark:text-white mt-0.5 block">
+                    {refillModalKiosk.greenBagStock} left
+                  </span>
+                </div>
+                <div className="rounded-lg bg-white p-2.5 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+                  <span className="text-[10px] uppercase font-bold text-blue-700 dark:text-blue-400 block">
+                    Blue Dry Waste Rolls
+                  </span>
+                  <span className="font-mono text-base font-extrabold text-slate-900 dark:text-white mt-0.5 block">
+                    {refillModalKiosk.blueBagStock} left
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <form onSubmit={handleConfirmRefillDispatch} className="mt-4 space-y-4">
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
+                  Dispatch Field Worker to Refill
+                </label>
+                <select
+                  value={refillWorkerId}
+                  onChange={(e) => setRefillWorkerId(e.target.value)}
+                  className="mt-1 block w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#2E7D32] focus:outline-hidden dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                >
+                  {workers.map((w) => (
+                    <option key={w.id} value={w.id}>
+                      {w.name} ({w.id}) — {w.role} · {w.zone}
+                    </option>
+                  ))}
+                </select>
+                <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                  Selecting a worker creates an urgent task in their queue and sends an immediate alert notification to their dashboard.
+                </p>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
+                  Dispatch Instructions / Cartridge Notes
+                </label>
+                <textarea
+                  rows={2}
+                  value={refillAdminNotes}
+                  onChange={(e) => setRefillAdminNotes(e.target.value)}
+                  className="mt-1 block w-full rounded-xl border border-slate-300 bg-white p-2.5 text-sm text-slate-900 focus:border-[#2E7D32] focus:outline-hidden dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-100 dark:border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setRefillModalKiosk(null)}
+                  className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-amber-600 px-5 py-2 text-xs font-bold text-white shadow-xs hover:bg-amber-700 transition"
+                >
+                  <Truck className="h-4 w-4" />
+                  <span>Send Refill Alert &amp; Task</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
       )}
 
       {/* ===================== ASSIGN COMPLAINT MODAL ===================== */}

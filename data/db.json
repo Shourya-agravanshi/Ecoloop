@@ -656,6 +656,16 @@
       "linkId": "CMP-2026-079"
     },
     {
+      "id": "NOTIF-4B",
+      "recipientRole": "admin",
+      "title": "⚠️ Low Bag Stock Alert: K-BLR-04",
+      "message": "Domlur Flyover Market (Ward 15) dispenser has only 34 Green and 28 Blue rolls remaining. Please alert field worker to refill.",
+      "timestamp": "2026-11-29T08:30:00.000Z",
+      "read": false,
+      "type": "alert",
+      "linkId": "K-BLR-04"
+    },
+    {
       "id": "NOTIF-5",
       "recipientRole": "resident",
       "recipientId": "RES-1042",

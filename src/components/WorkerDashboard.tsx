@@ -543,16 +543,21 @@ export const WorkerDashboard: React.FC<WorkerDashboardProps> = ({
             <div className="mt-6 grid grid-cols-1 md:grid-cols-2 gap-4">
               {kiosks.map((kiosk) => {
                 const isFull = kiosk.binFillPct >= 85;
+                const isLowBagStock = kiosk.greenBagStock < 40 || kiosk.blueBagStock < 40;
 
                 return (
                   <div
                     key={kiosk.id}
-                    className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs transition-all hover:border-[#2E7D32]/40 dark:border-slate-800 dark:bg-slate-900 flex flex-col justify-between"
+                    className={`rounded-2xl border p-5 shadow-2xs transition-all flex flex-col justify-between ${
+                      isLowBagStock
+                        ? 'border-amber-400 bg-amber-50/30 dark:border-amber-700/80 dark:bg-amber-950/20'
+                        : 'border-slate-200 bg-white hover:border-[#2E7D32]/40 dark:border-slate-800 dark:bg-slate-900'
+                    }`}
                   >
                     <div>
                       <div className="flex items-start justify-between">
                         <div>
-                          <div className="flex items-center gap-2">
+                          <div className="flex items-center gap-2 flex-wrap">
                             <span className="font-mono text-xs font-bold text-slate-900 dark:text-white">
                               {kiosk.id}
                             </span>
@@ -565,6 +570,12 @@ export const WorkerDashboard: React.FC<WorkerDashboardProps> = ({
                             >
                               {kiosk.online ? 'Online' : 'Offline'}
                             </span>
+                            {isLowBagStock && (
+                              <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-900 dark:bg-amber-950 dark:text-amber-300 border border-amber-300 dark:border-amber-800 flex items-center gap-1">
+                                <AlertTriangle className="h-3 w-3 text-amber-600" />
+                                <span>Refill Bags Needed</span>
+                              </span>
+                            )}
                             {isFull && (
                               <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-bold text-rose-800 dark:bg-rose-950 dark:text-rose-300">
                                 Bin Full
@@ -605,18 +616,36 @@ export const WorkerDashboard: React.FC<WorkerDashboardProps> = ({
 
                       {/* Bag Stock Counters */}
                       <div className="mt-4 grid grid-cols-2 gap-2 text-xs">
-                        <div className="rounded-xl bg-emerald-50/70 p-3 dark:bg-emerald-950/20 border border-emerald-100 dark:border-emerald-900/40">
-                          <span className="block text-[10px] font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-300">
-                            Green Bags (Wet)
-                          </span>
+                        <div className={`rounded-xl p-3 border ${
+                          kiosk.greenBagStock < 40
+                            ? 'bg-amber-50/80 border-amber-300 dark:bg-amber-950/30 dark:border-amber-800'
+                            : 'bg-emerald-50/70 border-emerald-100 dark:bg-emerald-950/20 dark:border-emerald-900/40'
+                        }`}>
+                          <div className="flex items-center justify-between">
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-300">
+                              Green Bags (Wet)
+                            </span>
+                            {kiosk.greenBagStock < 40 && (
+                              <span className="text-[9px] font-extrabold text-rose-600 uppercase">Low</span>
+                            )}
+                          </div>
                           <span className="font-mono text-base font-extrabold text-emerald-900 dark:text-emerald-200 mt-0.5 block">
                             {kiosk.greenBagStock} rolls
                           </span>
                         </div>
-                        <div className="rounded-xl bg-blue-50/70 p-3 dark:bg-blue-950/20 border border-blue-100 dark:border-blue-900/40">
-                          <span className="block text-[10px] font-bold uppercase tracking-wider text-blue-800 dark:text-blue-300">
-                            Blue Bags (Dry)
-                          </span>
+                        <div className={`rounded-xl p-3 border ${
+                          kiosk.blueBagStock < 40
+                            ? 'bg-amber-50/80 border-amber-300 dark:bg-amber-950/30 dark:border-amber-800'
+                            : 'bg-blue-50/70 border-blue-100 dark:bg-blue-950/20 dark:border-blue-900/40'
+                        }`}>
+                          <div className="flex items-center justify-between">
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-blue-800 dark:text-blue-300">
+                              Blue Bags (Dry)
+                            </span>
+                            {kiosk.blueBagStock < 40 && (
+                              <span className="text-[9px] font-extrabold text-rose-600 uppercase">Low</span>
+                            )}
+                          </div>
                           <span className="font-mono text-base font-extrabold text-blue-900 dark:text-blue-200 mt-0.5 block">
                             {kiosk.blueBagStock} rolls
                           </span>
@@ -633,9 +662,13 @@ export const WorkerDashboard: React.FC<WorkerDashboardProps> = ({
                       <button
                         type="button"
                         onClick={() => handleRestockKiosk(kiosk.id)}
-                        className="flex-1 rounded-xl bg-[#2E7D32] px-3 py-2 text-xs font-bold text-white shadow-xs hover:bg-emerald-800 transition"
+                        className={`flex-1 rounded-xl px-3 py-2 text-xs font-bold text-white shadow-xs transition ${
+                          isLowBagStock
+                            ? 'bg-amber-600 hover:bg-amber-700 animate-pulse-subtle'
+                            : 'bg-[#2E7D32] hover:bg-emerald-800'
+                        }`}
                       >
-                        + Restock Bags (+50)
+                        {isLowBagStock ? '🚨 Urgent Refill (+50)' : '+ Restock Bags (+50)'}
                       </button>
                       <button
                         type="button"
