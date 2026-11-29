@@ -409,21 +409,20 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
             type="button"
             onClick={() => store.syncWithBackend(true)}
             title="Click to force sync with central server"
-            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition ${
-              syncState.mode === 'realtime'
-                ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300'
-                : syncState.mode === 'polling'
+            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition ${syncState.mode === 'realtime'
+              ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300'
+              : syncState.mode === 'polling'
                 ? 'border-blue-200 bg-blue-50 text-blue-800 dark:border-blue-800 dark:bg-blue-950/40 dark:text-blue-300'
                 : 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300'
-            }`}
+              }`}
           >
             <Wifi className="h-3.5 w-3.5" />
             <span>
               {syncState.mode === 'realtime'
                 ? `Live Sync · Rev #${syncState.revision}`
                 : syncState.mode === 'polling'
-                ? `Auto Sync · Rev #${syncState.revision}`
-                : 'Reconnecting…'}
+                  ? `Auto Sync · Rev #${syncState.revision}`
+                  : 'Reconnecting…'}
             </span>
           </button>
 
@@ -1050,9 +1049,8 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
                       </div>
                       <div className="text-right font-mono">
                         <span
-                          className={`font-extrabold ${
-                            tx.amount < 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'
-                          }`}
+                          className={`font-extrabold ${tx.amount < 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'
+                            }`}
                         >
                           {tx.amount >= 0 ? `+₹${tx.amount.toFixed(2)}` : `-₹${Math.abs(tx.amount).toFixed(2)}`}
                         </span>

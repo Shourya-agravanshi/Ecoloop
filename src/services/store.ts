@@ -500,18 +500,18 @@ class AppStore {
         period === 'weekly'
           ? a.pointsWeekly || 0
           : period === 'monthly'
-          ? a.pointsMonthly || 0
-          : period === 'annual'
-          ? a.pointsAnnual || 0
-          : a.pointsAllTime || 0;
+            ? a.pointsMonthly || 0
+            : period === 'annual'
+              ? a.pointsAnnual || 0
+              : a.pointsAllTime || 0;
       const bPts =
         period === 'weekly'
           ? b.pointsWeekly || 0
           : period === 'monthly'
-          ? b.pointsMonthly || 0
-          : period === 'annual'
-          ? b.pointsAnnual || 0
-          : b.pointsAllTime || 0;
+            ? b.pointsMonthly || 0
+            : period === 'annual'
+              ? b.pointsAnnual || 0
+              : b.pointsAllTime || 0;
 
       if (bPts !== aPts) return bPts - aPts;
       return (b.totalKgRecycled || 0) - (a.totalKgRecycled || 0);
@@ -522,10 +522,10 @@ class AppStore {
         period === 'weekly'
           ? res.pointsWeekly || 0
           : period === 'monthly'
-          ? res.pointsMonthly || 0
-          : period === 'annual'
-          ? res.pointsAnnual || 0
-          : res.pointsAllTime || 0;
+            ? res.pointsMonthly || 0
+            : period === 'annual'
+              ? res.pointsAnnual || 0
+              : res.pointsAllTime || 0;
 
       return {
         rank: index + 1,
