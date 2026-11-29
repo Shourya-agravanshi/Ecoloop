@@ -200,22 +200,24 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
 
   const userRank = leaderboardEntries.find((e) => e.residentId === residentId)?.rank || 2;
 
-  const handleSecureUpiSuccess = (amount: number, destUpiId: string, utr: string) => {
-    const newBal = Number((walletBalance - amount).toFixed(2));
-    setWalletBalance(newBal);
-    store.updateResidentProfile(residentId, { walletBalance: newBal });
+  const handleSecureUpiSuccess = async (amount: number, destUpiId: string, utr: string) => {
     setUpiId(destUpiId);
 
-    // Add an official security notification for resident audit log
-    store.addNotification({
-      recipientRole: 'resident',
-      recipientId: residentId,
-      type: 'payout_processed',
-      title: `UPI Payout Settled ₹${amount.toFixed(2)}`,
-      message: `Direct IMPS transfer to ${destUpiId} verified. NPCI UTR: ${utr}.`,
-      timestamp: new Date().toISOString(),
-      read: false,
+    // Process through persistent backend and store
+    const res = await store.withdrawMoney({
+      residentId,
+      amount,
+      upiId: destUpiId,
+      utr,
     });
+
+    if (res.newBalance !== undefined) {
+      setWalletBalance(res.newBalance);
+    } else {
+      const newBal = Number((walletBalance - amount).toFixed(2));
+      setWalletBalance(newBal);
+      store.updateResidentProfile(residentId, { walletBalance: newBal });
+    }
 
     showToast(
       language === 'hi'

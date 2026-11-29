@@ -334,3 +334,15 @@ export interface RewardRedemption {
   status: 'active' | 'used' | 'expired';
   timestamp: string;
 }
+
+export interface PayoutRecord {
+  id: string; // e.g. PAY-2026-001
+  residentId: string;
+  residentName: string;
+  amount: number;
+  upiId: string;
+  utr: string;
+  authCode: string;
+  status: 'completed' | 'processing' | 'failed';
+  timestamp: string;
+}

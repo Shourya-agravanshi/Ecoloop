@@ -10,6 +10,7 @@ import type {
   KioskRecord,
   LeaderboardEntry,
   LeaderboardPeriod,
+  PayoutRecord,
   PickupStatus,
   PickupTask,
   PointsRuleConfig,
@@ -29,7 +30,7 @@ import {
 
 const STORE_KEY_PREFIX = 'ecoloop_store_';
 
-const INITIAL_RESIDENTS: ResidentProfile[] = [
+export const INITIAL_RESIDENTS: ResidentProfile[] = [
   {
     id: 'RES-1042',
     name: 'Priya Sharma',
@@ -157,7 +158,7 @@ const INITIAL_RESIDENTS: ResidentProfile[] = [
   },
 ];
 
-const INITIAL_WORKERS: WorkerProfile[] = [
+export const INITIAL_WORKERS: WorkerProfile[] = [
   {
     id: 'EL-W-108',
     name: 'Ramesh Kumar',
@@ -205,7 +206,7 @@ const INITIAL_WORKERS: WorkerProfile[] = [
   },
 ];
 
-const INITIAL_COMPLAINTS: Complaint[] = [
+export const INITIAL_COMPLAINTS: Complaint[] = [
   {
     id: 'CMP-2026-081',
     residentId: 'RES-1042',
@@ -385,7 +386,7 @@ const INITIAL_COMPLAINTS: Complaint[] = [
   },
 ];
 
-const INITIAL_NOTIFICATIONS: AppNotification[] = [
+export const INITIAL_NOTIFICATIONS: AppNotification[] = [
   {
     id: 'NOTIF-1',
     recipientRole: 'resident',
@@ -440,7 +441,7 @@ const INITIAL_NOTIFICATIONS: AppNotification[] = [
   },
 ];
 
-const INITIAL_POINTS_CONFIG: PointsRuleConfig[] = [
+export const INITIAL_POINTS_CONFIG: PointsRuleConfig[] = [
   {
     activity: 'plastic',
     labelEn: 'Recycling Plastic Waste',
@@ -507,7 +508,7 @@ const INITIAL_POINTS_CONFIG: PointsRuleConfig[] = [
   },
 ];
 
-const INITIAL_CERTIFICATES: CertificateRecord[] = [
+export const INITIAL_CERTIFICATES: CertificateRecord[] = [
   {
     id: 'CERT-2026-OCT-101',
     recipientId: 'RES-1042',
@@ -574,7 +575,7 @@ const INITIAL_CERTIFICATES: CertificateRecord[] = [
   },
 ];
 
-const INITIAL_REWARDS: RedeemableReward[] = [
+export const INITIAL_REWARDS: RedeemableReward[] = [
   {
     id: 'RWD-001',
     title: '₹200 NatureBasket / Eco-Store Voucher',
@@ -643,7 +644,7 @@ const INITIAL_REWARDS: RedeemableReward[] = [
   },
 ];
 
-const INITIAL_VERIFICATIONS: RecyclingVerificationRecord[] = [
+export const INITIAL_VERIFICATIONS: RecyclingVerificationRecord[] = [
   {
     id: 'VERIF-2026-091',
     residentId: 'RES-1042',
@@ -704,7 +705,7 @@ const INITIAL_VERIFICATIONS: RecyclingVerificationRecord[] = [
   },
 ];
 
-const INITIAL_REDEMPTIONS: RewardRedemption[] = [
+export const INITIAL_REDEMPTIONS: RewardRedemption[] = [
   {
     id: 'RED-2026-012',
     residentId: 'RES-1042',
@@ -731,6 +732,7 @@ class AppStore {
   private certificates: CertificateRecord[] = [];
   private rewards: RedeemableReward[] = [];
   private redemptions: RewardRedemption[] = [];
+  private payouts: PayoutRecord[] = [];
   private listeners: (() => void)[] = [];
 
   constructor() {
@@ -757,6 +759,63 @@ class AppStore {
     } catch (e) {
       console.error(`Failed to save ${key} to storage:`, e);
     }
+  }
+
+  private async apiRequest<T>(
+    endpoint: string,
+    method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE' = 'GET',
+    body?: any
+  ): Promise<T | null> {
+    try {
+      if (typeof window === 'undefined') return null;
+      const res = await fetch(endpoint, {
+        method,
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: body ? JSON.stringify(body) : undefined,
+      });
+      if (!res.ok) {
+        return null;
+      }
+      return await res.json();
+    } catch (err) {
+      return null;
+    }
+  }
+
+  public async syncWithBackend(): Promise<boolean> {
+    const res = await this.apiRequest<{ success: boolean; data: any }>('/api/bootstrap');
+    if (res && res.success && res.data) {
+      const d = res.data;
+      if (Array.isArray(d.residents) && d.residents.length > 0) {
+        this.residents = d.residents;
+        this.save('residents', this.residents);
+      }
+      if (Array.isArray(d.complaints) && d.complaints.length > 0) {
+        this.complaints = d.complaints;
+        this.save('complaints', this.complaints);
+      }
+      if (Array.isArray(d.pickups) && d.pickups.length > 0) {
+        this.pickups = d.pickups;
+        this.save('pickups', this.pickups);
+      }
+      if (Array.isArray(d.notifications)) {
+        this.notifications = d.notifications;
+        this.save('notifications', this.notifications);
+      }
+      if (Array.isArray(d.payouts)) {
+        this.payouts = d.payouts;
+        this.save('payouts', this.payouts);
+      }
+      if (Array.isArray(d.verifications)) {
+        this.verifications = d.verifications;
+        this.save('verifications', this.verifications);
+      }
+      this.notify();
+      return true;
+    }
+    return false;
   }
 
   private initStore(): void {
@@ -786,6 +845,14 @@ class AppStore {
     this.certificates = this.load('certificates', INITIAL_CERTIFICATES);
     this.rewards = this.load('rewards', INITIAL_REWARDS);
     this.redemptions = this.load('redemptions', INITIAL_REDEMPTIONS);
+    this.payouts = this.load('payouts', []);
+
+    // Sync with backend API in background
+    if (typeof window !== 'undefined') {
+      setTimeout(() => {
+        this.syncWithBackend();
+      }, 50);
+    }
   }
 
   public subscribe(callback: () => void): () => void {
@@ -851,6 +918,21 @@ class AppStore {
 
     this.complaints = [newComplaint, ...this.complaints];
     this.save('complaints', this.complaints);
+
+    // Sync with backend API
+    this.apiRequest('/api/complaints', 'POST', {
+      id: newId,
+      residentId: data.residentId,
+      residentName: data.residentName,
+      residentPhone: data.residentPhone,
+      residentAddress: data.residentAddress,
+      ward: data.ward,
+      category: data.category,
+      title: data.title,
+      description: data.description,
+      photoUrl: data.photoUrl,
+      priority: data.priority,
+    });
 
     // Notify Admins
     this.addNotification({
@@ -925,6 +1007,15 @@ class AppStore {
     });
 
     this.notify();
+
+    // Sync with backend API
+    this.apiRequest(`/api/complaints/${comp.id}`, 'PATCH', {
+      assignedWorkerId: worker.id,
+      assignedWorkerName: worker.name,
+      status: 'in_progress',
+      updateNote: `Assigned to ${worker.name}.${notes ? ` ${notes}` : ''}`,
+    });
+
     return true;
   }
 
@@ -980,6 +1071,15 @@ class AppStore {
     });
 
     this.notify();
+
+    // Sync with backend API
+    this.apiRequest(`/api/complaints/${comp.id}`, 'PATCH', {
+      status,
+      updateNote: workerNotes,
+      completionProofPhotoUrl: proofPhoto,
+      updatedBy: authorName,
+    });
+
     return true;
   }
 
@@ -1025,6 +1125,9 @@ class AppStore {
     Object.assign(res, data);
     this.save('residents', this.residents);
     this.notify();
+
+    // Sync with backend API
+    this.apiRequest(`/api/residents/${id}`, 'PATCH', data);
     return true;
   }
 
@@ -1065,7 +1168,95 @@ class AppStore {
     this.residents.push(newResident);
     this.save('residents', this.residents);
     this.notify();
+
+    // Sync with backend API
+    this.apiRequest('/api/residents', 'POST', newResident);
     return newResident;
+  }
+
+  // --- Payouts / Withdrawals ---
+  public getPayouts(residentId?: string): PayoutRecord[] {
+    if (residentId) {
+      return this.payouts.filter((p) => p.residentId === residentId);
+    }
+    return [...this.payouts];
+  }
+
+  public async withdrawMoney(params: {
+    residentId: string;
+    amount: number;
+    upiId: string;
+    utr?: string;
+    authCode?: string;
+  }): Promise<{ success: boolean; newBalance?: number; payout?: PayoutRecord; error?: string }> {
+    const resident = this.getResidentById(params.residentId);
+    if (!resident) {
+      return { success: false, error: 'Resident account not found' };
+    }
+
+    if (params.amount <= 0 || params.amount > resident.walletBalance) {
+      return {
+        success: false,
+        error: `Insufficient balance. Available: ₹${resident.walletBalance.toFixed(2)}`,
+      };
+    }
+
+    const newBalance = Number((resident.walletBalance - params.amount).toFixed(2));
+    resident.walletBalance = newBalance;
+    this.save('residents', this.residents);
+
+    const generatedUtr = params.utr || `UPI${Date.now().toString().slice(-8)}${Math.floor(1000 + Math.random() * 9000)}`;
+    const generatedAuth = params.authCode || `AUTH-${Math.floor(100000 + Math.random() * 900000)}`;
+
+    const newPayout: PayoutRecord = {
+      id: `PAY-${Date.now().toString().slice(-6)}`,
+      residentId: resident.id,
+      residentName: resident.name,
+      amount: params.amount,
+      upiId: params.upiId,
+      utr: generatedUtr,
+      authCode: generatedAuth,
+      status: 'completed',
+      timestamp: new Date().toISOString(),
+    };
+
+    this.payouts = [newPayout, ...this.payouts];
+    this.save('payouts', this.payouts);
+
+    this.addNotification({
+      recipientRole: 'resident',
+      recipientId: resident.id,
+      type: 'payout_processed',
+      title: `UPI Payout Settled ₹${params.amount.toFixed(2)}`,
+      message: `Direct IMPS transfer to ${params.upiId} verified. NPCI UTR: ${generatedUtr}.`,
+      timestamp: new Date().toISOString(),
+      read: false,
+    });
+
+    this.notify();
+
+    // Call backend API to persist in backend database
+    const apiRes = await this.apiRequest<{ success: boolean; newBalance: number; payout: PayoutRecord }>(
+      '/api/payouts/withdraw',
+      'POST',
+      {
+        residentId: params.residentId,
+        amount: params.amount,
+        upiId: params.upiId,
+        utr: generatedUtr,
+        authCode: generatedAuth,
+      }
+    );
+
+    if (apiRes && apiRes.success) {
+      if (apiRes.newBalance !== undefined) {
+        resident.walletBalance = apiRes.newBalance;
+        this.save('residents', this.residents);
+      }
+      return { success: true, newBalance: resident.walletBalance, payout: apiRes.payout || newPayout };
+    }
+
+    return { success: true, newBalance, payout: newPayout };
   }
 
   // --- Workers ---
@@ -1115,6 +1306,9 @@ class AppStore {
       task.status = status;
       this.save('pickups', this.pickups);
       this.notify();
+
+      // Sync with backend API
+      this.apiRequest(`/api/pickups/${encodeURIComponent(id)}`, 'PATCH', { status });
     }
   }
 
