@@ -13,6 +13,7 @@ import {
   INITIAL_NOTIFICATIONS,
   INITIAL_PAYOUTS,
   INITIAL_POINTS_CONFIG,
+  INITIAL_POINTS_TRANSACTIONS,
   INITIAL_RECYCLING_BAGS,
   INITIAL_REDEMPTIONS,
   INITIAL_RESIDENTS,
@@ -20,6 +21,7 @@ import {
   INITIAL_VERIFICATIONS,
   INITIAL_WORKERS,
 } from '../src/data/seeds.js';
+import { DEFAULT_SCORING_CONFIG } from '../src/utils/leaderboardScoring.js';
 import { DEFAULT_REWARD_CONFIG } from '../src/utils/recyclingPerformance.js';
 import type {
   AppNotification,
@@ -31,12 +33,14 @@ import type {
   PayoutRecord,
   PickupTask,
   PointsRuleConfig,
+  PointsTransactionRecord,
   RecyclingBagRecord,
   RecyclingRewardConfig,
   RecyclingVerificationRecord,
   RedeemableReward,
   ResidentProfile,
   RewardRedemption,
+  ScoringConfig,
   UserRole,
   WalletTransactionRecord,
   WorkerProfile,
@@ -100,6 +104,8 @@ export interface DatabaseState {
   recyclingBags: RecyclingBagRecord[];
   rewardConfig: RecyclingRewardConfig;
   unlockedMilestonesByResident: Record<string, number[]>;
+  scoringConfig: ScoringConfig;
+  pointsTransactions: PointsTransactionRecord[];
 }
 
 export interface StorageDriver {
@@ -284,6 +290,8 @@ function buildSeedState(useLegacyJson = true): DatabaseState {
     unlockedMilestonesByResident: {
       'RES-1042': [3],
     },
+    scoringConfig: structuredClone(DEFAULT_SCORING_CONFIG),
+    pointsTransactions: structuredClone(INITIAL_POINTS_TRANSACTIONS),
   };
 }
 
@@ -453,6 +461,9 @@ class SqliteStorageDriver implements StorageDriver {
       recyclingBags: kv.get('recyclingBags') ?? structuredClone(INITIAL_RECYCLING_BAGS),
       rewardConfig: kv.get('rewardConfig') ?? structuredClone(DEFAULT_REWARD_CONFIG),
       unlockedMilestonesByResident: kv.get('unlockedMilestonesByResident') ?? { 'RES-1042': [3] },
+      scoringConfig: kv.get('scoringConfig') ?? structuredClone(DEFAULT_SCORING_CONFIG),
+      pointsTransactions:
+        kv.get('pointsTransactions') ?? structuredClone(INITIAL_POINTS_TRANSACTIONS),
     };
   }
 
@@ -480,6 +491,8 @@ class SqliteStorageDriver implements StorageDriver {
       'recyclingBags',
       'rewardConfig',
       'unlockedMilestonesByResident',
+      'scoringConfig',
+      'pointsTransactions',
     ];
     for (const k of kvKeys) {
       upsertKv.run(k, JSON.stringify(state[k]));
@@ -621,6 +634,9 @@ class JsonTransactionalDriver implements StorageDriver {
             recyclingBags: parsed.recyclingBags ?? structuredClone(INITIAL_RECYCLING_BAGS),
             rewardConfig: parsed.rewardConfig ?? structuredClone(DEFAULT_REWARD_CONFIG),
             unlockedMilestonesByResident: parsed.unlockedMilestonesByResident ?? { 'RES-1042': [3] },
+            scoringConfig: parsed.scoringConfig ?? structuredClone(DEFAULT_SCORING_CONFIG),
+            pointsTransactions:
+              parsed.pointsTransactions ?? structuredClone(INITIAL_POINTS_TRANSACTIONS),
           } as DatabaseState;
         }
       }

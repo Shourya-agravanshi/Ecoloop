@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import express, { NextFunction, Request, Response } from 'express';
-import type { AuthUser, UserRole, WithdrawalStatus } from '../src/types.js';
+import type { AuthUser, LeaderboardPeriod, UserRole, WithdrawalStatus } from '../src/types.js';
 import { backendDb as defaultDb, BackendDatabase } from './db.js';
 import { eventHub } from './events.js';
 
@@ -766,7 +766,93 @@ export function createApp(db: BackendDatabase = defaultDb) {
     }
   );
 
-  // ================= GAMIFICATION: POINTS, VERIFICATIONS, CERTIFICATES, REWARDS =================
+  // ================= GAMIFICATION: LEADERBOARD, SCORING, POINTS, VERIFICATIONS, CERTIFICATES, REWARDS =================
+  app.get('/api/leaderboard', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const rawPeriod = String(req.query.period || 'weekly');
+    const validPeriods: LeaderboardPeriod[] = ['weekly', 'monthly', 'annual', 'all_time'];
+    const period: LeaderboardPeriod = (validPeriods as string[]).includes(rawPeriod)
+      ? (rawPeriod as LeaderboardPeriod)
+      : 'weekly';
+
+    const entries = db.getLeaderboard(
+      period,
+      req.user!.role === 'resident' ? req.user!.id : undefined,
+      req.user!.role !== 'admin'
+    );
+    res.json({
+      success: true,
+      period,
+      entries,
+      scoringConfig: db.getScoringConfig(),
+      revision: db.getRevision(),
+    });
+  });
+
+  app.get('/api/scoring-config', requireAuth, (_req: AuthenticatedRequest, res: Response) => {
+    res.json({
+      success: true,
+      scoringConfig: db.getScoringConfig(),
+      revision: db.getRevision(),
+    });
+  });
+
+  app.patch(
+    '/api/scoring-config',
+    requireAuth,
+    requireRole('admin'),
+    (req: AuthenticatedRequest, res: Response) => {
+      const result = db.updateScoringConfig(req.body || {}, req.user!.id);
+      if (!result.success) {
+        return res.status(400).json(result);
+      }
+      res.json({
+        ...result,
+        revision: db.getRevision(),
+      });
+    }
+  );
+
+  app.post(
+    '/api/points/adjust',
+    requireAuth,
+    requireRole('admin'),
+    (req: AuthenticatedRequest, res: Response) => {
+      const { residentId, pointsDelta, reason, idempotencyKey } = req.body || {};
+      const result = db.adjustResidentPointsByAdmin({
+        residentId: String(residentId || ''),
+        pointsDelta: Number(pointsDelta),
+        reason: String(reason || ''),
+        actorId: req.user!.id,
+        actorName: req.user!.name,
+        idempotencyKey:
+          (req.headers['idempotency-key'] as string | undefined) || idempotencyKey,
+      });
+      if (!result.success) {
+        return res.status(400).json(result);
+      }
+      res.status(201).json({ ...result, revision: db.getRevision() });
+    }
+  );
+
+  app.post(
+    '/api/points/recalculate',
+    requireAuth,
+    requireRole('admin'),
+    (req: AuthenticatedRequest, res: Response) => {
+      const { residentId, reason } = req.body || {};
+      const result = db.recalculatePointsAudit({
+        residentId: residentId ? String(residentId) : undefined,
+        reason: String(reason || ''),
+        actorId: req.user!.id,
+        actorName: req.user!.name,
+      });
+      if (!result.success) {
+        return res.status(400).json(result);
+      }
+      res.json({ ...result, revision: db.getRevision() });
+    }
+  );
+
   app.patch('/api/points-config/:activity', requireAuth, requireRole('admin'), (req: AuthenticatedRequest, res: Response) => {
     const pointsPerUnit = Number(req.body?.pointsPerUnit);
     if (!Number.isFinite(pointsPerUnit) || pointsPerUnit <= 0) {

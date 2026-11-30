@@ -9,9 +9,13 @@ import type {
   ComplaintUpdate,
   FlaggedBagRecord,
   KioskRecord,
+  LeaderboardEntry,
+  LeaderboardPeriod,
   PayoutRecord,
+  PeriodLeaderboards,
   PickupTask,
   PointsRuleConfig,
+  PointsTransactionRecord,
   RecyclingActivityType,
   RecyclingBagRecord,
   RecyclingRewardConfig,
@@ -19,12 +23,19 @@ import type {
   RedeemableReward,
   ResidentProfile,
   RewardRedemption,
+  ScoringConfig,
   UserRole,
   WalletTransactionRecord,
   WasteMaterialCategory,
   WithdrawalStatus,
   WorkerProfile,
 } from '../src/types.js';
+import {
+  buildPointsTransactionsFromBags,
+  calculateBagPointsBreakdown,
+  computeAllPeriodLeaderboards,
+  computeLeaderboardForPeriod,
+} from '../src/utils/leaderboardScoring.js';
 import {
   calculateBagPurity,
   calculateBagReward,
@@ -64,6 +75,9 @@ export interface DatabaseSnapshot {
   recyclingBags: RecyclingBagRecord[];
   rewardConfig: RecyclingRewardConfig;
   unlockedMilestonesByResident: Record<string, number[]>;
+  scoringConfig: ScoringConfig;
+  pointsTransactions: PointsTransactionRecord[];
+  leaderboards: PeriodLeaderboards;
 }
 
 export interface SessionValidationResult {
@@ -411,6 +425,15 @@ export class BackendDatabase {
             recyclingBags: structuredClone(state.recyclingBags),
             rewardConfig: structuredClone(state.rewardConfig),
             unlockedMilestonesByResident: structuredClone(state.unlockedMilestonesByResident),
+            scoringConfig: structuredClone(state.scoringConfig),
+            pointsTransactions: structuredClone(state.pointsTransactions),
+            leaderboards: computeAllPeriodLeaderboards({
+              residents: state.residents,
+              bags: state.recyclingBags,
+              pointsTransactions: state.pointsTransactions,
+              config: state.scoringConfig,
+              maskPrivateFlats: false,
+            }),
           },
         };
       }
@@ -444,6 +467,9 @@ export class BackendDatabase {
             recyclingBags: workerScopedBags,
             rewardConfig: structuredClone(state.rewardConfig),
             unlockedMilestonesByResident: {},
+            scoringConfig: structuredClone(state.scoringConfig),
+            pointsTransactions: [],
+            leaderboards: { weekly: [], monthly: [], annual: [], all_time: [] },
           },
         };
       }
@@ -474,6 +500,16 @@ export class BackendDatabase {
           unlockedMilestonesByResident: {
             [user.id]: structuredClone(state.unlockedMilestonesByResident[user.id] || []),
           },
+          scoringConfig: structuredClone(state.scoringConfig),
+          pointsTransactions: state.pointsTransactions.filter((t) => t.residentId === user.id),
+          leaderboards: computeAllPeriodLeaderboards({
+            residents: state.residents,
+            bags: state.recyclingBags,
+            pointsTransactions: state.pointsTransactions,
+            config: state.scoringConfig,
+            currentResidentId: user.id,
+            maskPrivateFlats: true,
+          }),
         },
       };
     });
@@ -1657,6 +1693,39 @@ export class BackendDatabase {
         if (wasVerified) {
           resident.totalDeposits = Math.max(0, (resident.totalDeposits || 1) - 1);
           resident.totalKgRecycled = Number(Math.max(0, (resident.totalKgRecycled || 0) - prevAcceptedKg).toFixed(1));
+
+          // Reverse any prior points transactions associated with this bag cleanly
+          const priorBagPts = state.pointsTransactions.filter((t) => t.bagId === bag.id);
+          const netW = priorBagPts.reduce((s, t) => s + t.weightPoints, 0);
+          const netB = priorBagPts.reduce((s, t) => s + t.bagPoints, 0);
+          const netP = priorBagPts.reduce((s, t) => s + t.purityBonusPoints, 0);
+          const netC = priorBagPts.reduce((s, t) => s + t.consistencyBonusPoints, 0);
+          const netTot = Number((netW + netB + netP + netC).toFixed(2));
+          if (Math.abs(netTot) >= 0.01) {
+            state.pointsTransactions.unshift({
+              id: `PTS-REV-${Date.now().toString().slice(-6)}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`,
+              residentId: resident.id,
+              bagId: bag.id,
+              type: 'bag_rejected_reversal',
+              weightPoints: Number((-netW).toFixed(2)),
+              bagPoints: Number((-netB).toFixed(2)),
+              purityBonusPoints: Number((-netP).toFixed(2)),
+              consistencyBonusPoints: Number((-netC).toFixed(2)),
+              adjustmentPoints: 0,
+              totalPoints: -netTot,
+              acceptedWeightKg: -prevAcceptedKg,
+              verifiedBagsDelta: -1,
+              cleanBagsDelta: 0,
+              bagPurityPct: 0,
+              scoringConfigVersion: state.scoringConfig.version,
+              scoringConfigSnapshot: structuredClone(state.scoringConfig),
+              timestamp: now,
+              createdAt: now,
+              actorId: params.actorId,
+              actorRole: params.actorRole,
+              reason: `Bag ${bag.id} corrected to rejected: reversed ${netTot} points`,
+            });
+          }
         }
 
         // Recompute chronological streak safely (rejected bags never affect streak)
@@ -1668,6 +1737,7 @@ export class BackendDatabase {
         });
         resident.cleanStreak = metrics.currentCleanStreak;
         state.unlockedMilestonesByResident[resident.id] = metrics.unlockedMilestones;
+        this.syncResidentLeaderboardPoints(state, resident.id);
         resident.version = (resident.version ?? 1) + 1;
         resident.updatedAt = now;
 
@@ -1796,15 +1866,55 @@ export class BackendDatabase {
         );
       }
 
-      // Also award verified points proportionally (without breaking existing leaderboard structure)
-      if (!wasVerified && purityPct >= config.rewardEligibilityMinPurityPct && accepted > 0) {
-        const pts = Math.round(accepted * 10 + (isCleanBag ? 15 : 0));
-        resident.pointsWeekly = (resident.pointsWeekly || 0) + pts;
-        resident.pointsMonthly = (resident.pointsMonthly || 0) + pts;
-        resident.pointsAnnual = (resident.pointsAnnual || 0) + pts;
-        resident.pointsAllTime = (resident.pointsAllTime || 0) + pts;
+      // Calculate and record immutable points transaction using active ScoringConfig (no duplicate points on reverification!)
+      const activeScoring = state.scoringConfig;
+      const bagPts = calculateBagPointsBreakdown({
+        acceptedWeightKg: accepted,
+        purityPct,
+        isCleanBag,
+        cleanStreakAfterBag: perf.currentCleanStreak,
+        config: activeScoring,
+      });
+      const priorBagPts = state.pointsTransactions.filter((t) => t.bagId === bag.id);
+      const prevW = priorBagPts.reduce((s, t) => s + t.weightPoints, 0);
+      const prevB = priorBagPts.reduce((s, t) => s + t.bagPoints, 0);
+      const prevP = priorBagPts.reduce((s, t) => s + t.purityBonusPoints, 0);
+      const prevC = priorBagPts.reduce((s, t) => s + t.consistencyBonusPoints, 0);
+      const dW = Number((bagPts.weightPoints - prevW).toFixed(2));
+      const dB = Number((bagPts.bagPoints - prevB).toFixed(2));
+      const dP = Number((bagPts.purityBonusPoints - prevP).toFixed(2));
+      const dC = Number((bagPts.consistencyBonusPoints - prevC).toFixed(2));
+      const dPtsTotal = Number((dW + dB + dP + dC).toFixed(2));
+
+      if (Math.abs(dPtsTotal) >= 0.01 || !wasVerified) {
+        state.pointsTransactions.unshift({
+          id: `PTS-${Date.now().toString().slice(-6)}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`,
+          residentId: resident.id,
+          bagId: bag.id,
+          type: wasVerified ? 'bag_reverified_delta' : 'bag_verified',
+          weightPoints: dW,
+          bagPoints: dB,
+          purityBonusPoints: dP,
+          consistencyBonusPoints: dC,
+          adjustmentPoints: 0,
+          totalPoints: dPtsTotal,
+          acceptedWeightKg: wasVerified ? Number((accepted - prevAcceptedKg).toFixed(2)) : accepted,
+          verifiedBagsDelta: wasVerified ? 0 : 1,
+          cleanBagsDelta: wasVerified ? 0 : isCleanBag ? 1 : 0,
+          bagPurityPct: purityPct,
+          scoringConfigVersion: activeScoring.version,
+          scoringConfigSnapshot: structuredClone(activeScoring),
+          timestamp: bag.verifiedAt || now,
+          createdAt: now,
+          actorId: params.actorId,
+          actorRole: params.actorRole,
+          reason: wasVerified
+            ? `Reverification points delta for ${bag.id} (${accepted} kg @ ${purityPct}%)`
+            : `Verified bag ${bag.id}: ${accepted} kg @ ${purityPct}% purity (+${dPtsTotal} pts)`,
+        });
       }
 
+      this.syncResidentLeaderboardPoints(state, resident.id);
       resident.version = (resident.version ?? 1) + 1;
       resident.updatedAt = now;
 
@@ -1869,8 +1979,304 @@ export class BackendDatabase {
         recordId: res.residentId,
         summary: `Wallet updated to ₹${res.newBalance!.toFixed(2)}`,
       });
+      eventHub.emitScopedEvent({
+        eventType: 'points_updated',
+        revision: res.revision,
+        publicLeaderboardRefresh: true,
+        ownerUserId: res.residentId,
+        recordId: res.bag.id,
+        summary: `Leaderboard points recalculated after ${res.bag.id} verification`,
+      });
     }
 
+    return res;
+  }
+
+  private syncResidentLeaderboardPoints(state: DatabaseState, residentId: string): void {
+    const resObj = state.residents.find((r) => r.id === residentId);
+    if (!resObj) return;
+    const all = computeAllPeriodLeaderboards({
+      residents: [resObj],
+      bags: state.recyclingBags,
+      pointsTransactions: state.pointsTransactions,
+      config: state.scoringConfig,
+      maskPrivateFlats: false,
+    });
+    resObj.pointsWeekly = all.weekly[0]?.points ?? 0;
+    resObj.pointsMonthly = all.monthly[0]?.points ?? 0;
+    resObj.pointsAnnual = all.annual[0]?.points ?? 0;
+    resObj.pointsAllTime = all.all_time[0]?.points ?? 0;
+  }
+
+  public getLeaderboard(
+    period: LeaderboardPeriod,
+    currentResidentId?: string,
+    maskPrivateFlats = true
+  ): LeaderboardEntry[] {
+    return this.runTransaction((state) => ({
+      result: computeLeaderboardForPeriod({
+        residents: state.residents,
+        bags: state.recyclingBags,
+        pointsTransactions: state.pointsTransactions,
+        period,
+        config: state.scoringConfig,
+        currentResidentId,
+        maskPrivateFlats,
+      }),
+    }));
+  }
+
+  public getScoringConfig(): ScoringConfig {
+    return this.runTransaction((state) => ({
+      result: structuredClone(state.scoringConfig),
+    }));
+  }
+
+  public updateScoringConfig(
+    updates: Partial<ScoringConfig>,
+    actorId: string
+  ): { success: boolean; scoringConfig?: ScoringConfig; error?: string } {
+    const now = new Date().toISOString();
+    const res = this.runTransaction((state) => {
+      const next: ScoringConfig = {
+        ...state.scoringConfig,
+        ...updates,
+        version: state.scoringConfig.version + 1,
+        updatedAt: now,
+      };
+      if (
+        next.pointsPerKg < 0 ||
+        next.pointsPerVerifiedBag < 0 ||
+        next.highPurityBonusMultiplier < 0 ||
+        next.mediumPurityBonusMultiplier < 0 ||
+        next.streak5BonusPoints < 0 ||
+        next.streak10BonusPoints < 0
+      ) {
+        return {
+          result: { success: false as const, error: 'Scoring parameters cannot be negative.' },
+        };
+      }
+      if (
+        next.highPurityMinPct < 0 ||
+        next.highPurityMinPct > 100 ||
+        next.mediumPurityMinPct < 0 ||
+        next.mediumPurityMinPct > next.highPurityMinPct
+      ) {
+        return {
+          result: {
+            success: false as const,
+            error: 'Thresholds must satisfy 0 <= Medium Purity % <= High Purity % <= 100.',
+          },
+        };
+      }
+
+      // Preserve all historical pointsTransactions untouched (each keeps its original version!)
+      state.scoringConfig = next;
+      state.revision += 1;
+      return {
+        mutate: true,
+        result: {
+          success: true as const,
+          scoringConfig: structuredClone(next),
+          revision: state.revision,
+        },
+      };
+    });
+
+    if (res.success && res.scoringConfig) {
+      eventHub.emitScopedEvent({
+        eventType: 'scoring_config_updated',
+        revision: res.revision,
+        publicLeaderboardRefresh: true,
+        recordId: actorId,
+        summary: `Scoring config updated to v${res.scoringConfig.version}`,
+      });
+    }
+    return res;
+  }
+
+  public adjustResidentPointsByAdmin(params: {
+    residentId: string;
+    pointsDelta: number;
+    reason: string;
+    actorId: string;
+    actorName: string;
+    idempotencyKey?: string;
+  }): { success: boolean; transaction?: PointsTransactionRecord; newAllTimePoints?: number; error?: string } {
+    if (!Number.isFinite(params.pointsDelta) || Math.abs(params.pointsDelta) < 0.01) {
+      return { success: false, error: 'Non-zero points adjustment required.' };
+    }
+    if (!params.reason.trim()) {
+      return { success: false, error: 'Audit reason is required for points adjustment.' };
+    }
+
+    const now = new Date().toISOString();
+    const res = this.runTransaction((state) => {
+      if (params.idempotencyKey) {
+        const existing = state.pointsTransactions.find(
+          (t: any) => t.idempotencyKey === params.idempotencyKey
+        );
+        if (existing) {
+          return { result: { success: true as const, transaction: existing, deduplicated: true, revision: state.revision } };
+        }
+      }
+
+      const resident = state.residents.find((r) => r.id === params.residentId);
+      if (!resident) {
+        return { result: { success: false as const, error: 'Resident not found.' } };
+      }
+
+      const delta = Number(params.pointsDelta.toFixed(2));
+      const tx: PointsTransactionRecord & { idempotencyKey?: string } = {
+        id: `PTS-ADJ-${Date.now().toString().slice(-6)}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`,
+        residentId: resident.id,
+        type: 'admin_adjustment',
+        weightPoints: 0,
+        bagPoints: 0,
+        purityBonusPoints: 0,
+        consistencyBonusPoints: 0,
+        adjustmentPoints: delta,
+        totalPoints: delta,
+        acceptedWeightKg: 0,
+        verifiedBagsDelta: 0,
+        cleanBagsDelta: 0,
+        scoringConfigVersion: state.scoringConfig.version,
+        scoringConfigSnapshot: structuredClone(state.scoringConfig),
+        timestamp: now,
+        createdAt: now,
+        actorId: params.actorId,
+        actorRole: 'admin',
+        reason: `${params.reason.trim()} (by ${params.actorName})`,
+        idempotencyKey: params.idempotencyKey,
+      };
+      state.pointsTransactions.unshift(tx);
+      this.syncResidentLeaderboardPoints(state, resident.id);
+      resident.version = (resident.version ?? 1) + 1;
+      resident.updatedAt = now;
+
+      this.pushNotification(state, {
+        recipientRole: 'resident',
+        recipientId: resident.id,
+        type: 'points_credited',
+        title: `Audited Points Adjustment: ${delta >= 0 ? '+' : ''}${delta} pts`,
+        message: `${params.reason.trim()} · Updated leaderboard points.`,
+        timestamp: now,
+        read: false,
+        linkId: tx.id,
+      });
+
+      state.revision += 1;
+      return {
+        mutate: true,
+        result: {
+          success: true as const,
+          transaction: structuredClone(tx),
+          newAllTimePoints: resident.pointsAllTime,
+          residentId: resident.id,
+          revision: state.revision,
+        },
+      };
+    });
+
+    if (res.success && !(res as any).deduplicated) {
+      eventHub.emitScopedEvent({
+        eventType: 'points_adjusted',
+        revision: res.revision,
+        ownerUserId: (res as any).residentId,
+        publicLeaderboardRefresh: true,
+        recordId: res.transaction?.id,
+        summary: `Audited points adjustment for ${(res as any).residentId}`,
+      });
+    }
+    return res;
+  }
+
+  public recalculatePointsAudit(params: {
+    residentId?: string;
+    reason: string;
+    actorId: string;
+    actorName: string;
+  }): { success: boolean; adjustedCount: number; error?: string } {
+    if (!params.reason.trim()) {
+      return { success: false, adjustedCount: 0, error: 'Audit reason is required.' };
+    }
+    const now = new Date().toISOString();
+    const res = this.runTransaction((state) => {
+      const targetBags = params.residentId
+        ? state.recyclingBags.filter((b) => b.residentId === params.residentId && b.status === 'verified')
+        : state.recyclingBags.filter((b) => b.status === 'verified');
+
+      const expected = buildPointsTransactionsFromBags({
+        bags: targetBags,
+        config: state.scoringConfig,
+        actorId: params.actorId,
+        actorRole: 'admin',
+        type: 'audit_recalculation',
+      });
+
+      let adjustedCount = 0;
+      for (const exp of expected) {
+        const prior = state.pointsTransactions.filter((t) => t.bagId === exp.bagId);
+        const curW = prior.reduce((s, t) => s + t.weightPoints, 0);
+        const curB = prior.reduce((s, t) => s + t.bagPoints, 0);
+        const curP = prior.reduce((s, t) => s + t.purityBonusPoints, 0);
+        const curC = prior.reduce((s, t) => s + t.consistencyBonusPoints, 0);
+        const dW = Number((exp.weightPoints - curW).toFixed(2));
+        const dB = Number((exp.bagPoints - curB).toFixed(2));
+        const dP = Number((exp.purityBonusPoints - curP).toFixed(2));
+        const dC = Number((exp.consistencyBonusPoints - curC).toFixed(2));
+        const dTot = Number((dW + dB + dP + dC).toFixed(2));
+        if (Math.abs(dTot) >= 0.01) {
+          adjustedCount += 1;
+          state.pointsTransactions.unshift({
+            id: `PTS-AUD-${Date.now().toString().slice(-6)}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`,
+            residentId: exp.residentId,
+            bagId: exp.bagId,
+            type: 'audit_recalculation',
+            weightPoints: dW,
+            bagPoints: dB,
+            purityBonusPoints: dP,
+            consistencyBonusPoints: dC,
+            adjustmentPoints: 0,
+            totalPoints: dTot,
+            acceptedWeightKg: 0,
+            verifiedBagsDelta: 0,
+            cleanBagsDelta: 0,
+            bagPurityPct: exp.bagPurityPct,
+            scoringConfigVersion: state.scoringConfig.version,
+            scoringConfigSnapshot: structuredClone(state.scoringConfig),
+            timestamp: exp.timestamp,
+            createdAt: now,
+            actorId: params.actorId,
+            actorRole: 'admin',
+            reason: `Audited recalculation (v${state.scoringConfig.version}): ${params.reason.trim()} (by ${params.actorName})`,
+          });
+        }
+      }
+
+      for (const r of state.residents) {
+        if (!params.residentId || r.id === params.residentId) {
+          this.syncResidentLeaderboardPoints(state, r.id);
+        }
+      }
+      if (adjustedCount > 0) {
+        state.revision += 1;
+      }
+      return {
+        mutate: adjustedCount > 0,
+        result: { success: true as const, adjustedCount, revision: state.revision },
+      };
+    });
+
+    if (res.adjustedCount > 0) {
+      eventHub.emitScopedEvent({
+        eventType: 'points_updated',
+        revision: res.revision,
+        publicLeaderboardRefresh: true,
+        recordId: params.residentId || 'ALL',
+        summary: `Audited recalculation updated ${res.adjustedCount} bag records`,
+      });
+    }
     return res;
   }
 
@@ -2213,10 +2619,28 @@ export class BackendDatabase {
           ? Math.round((params.weightKg && params.weightKg > 0 ? params.weightKg : 1) * rate)
           : rate;
 
-      resident.pointsWeekly = (resident.pointsWeekly || 0) + pointsAwarded;
-      resident.pointsMonthly = (resident.pointsMonthly || 0) + pointsAwarded;
-      resident.pointsAnnual = (resident.pointsAnnual || 0) + pointsAwarded;
-      resident.pointsAllTime = (resident.pointsAllTime || 0) + pointsAwarded;
+      state.pointsTransactions.unshift({
+        id: `PTS-MAN-${Date.now().toString().slice(-6)}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`,
+        residentId: resident.id,
+        type: 'admin_adjustment',
+        weightPoints: 0,
+        bagPoints: 0,
+        purityBonusPoints: 0,
+        consistencyBonusPoints: 0,
+        adjustmentPoints: pointsAwarded,
+        totalPoints: pointsAwarded,
+        acceptedWeightKg: Number(params.weightKg ?? 0),
+        verifiedBagsDelta: 0,
+        cleanBagsDelta: 0,
+        scoringConfigVersion: state.scoringConfig.version,
+        scoringConfigSnapshot: structuredClone(state.scoringConfig),
+        timestamp: now,
+        createdAt: now,
+        actorId: params.workerId,
+        actorRole: 'admin',
+        reason: `Verified contribution (${rule?.labelEn || params.activity})${params.notes ? `: ${params.notes}` : ''}`,
+      });
+      this.syncResidentLeaderboardPoints(state, resident.id);
       if (params.weightKg && params.weightKg > 0) {
         resident.totalKgRecycled = Number(((resident.totalKgRecycled || 0) + params.weightKg).toFixed(1));
       }

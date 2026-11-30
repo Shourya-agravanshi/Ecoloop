@@ -283,6 +283,69 @@ export interface RecyclingVerificationRecord {
 
 export type LeaderboardPeriod = 'weekly' | 'monthly' | 'annual' | 'all_time';
 
+export interface ScoringConfig {
+  version: number;
+  pointsPerKg: number;
+  pointsPerVerifiedBag: number;
+  highPurityMinPct: number;
+  highPurityBonusMultiplier: number;
+  mediumPurityMinPct: number;
+  mediumPurityBonusMultiplier: number;
+  streak5BonusPoints: number;
+  streak10BonusPoints: number;
+  cleanThresholdPct: number;
+  enableWeightPoints: boolean;
+  enableBagPoints: boolean;
+  enablePurityBonus: boolean;
+  enableConsistencyBonus: boolean;
+  updatedAt?: string;
+}
+
+export interface ScoreBreakdown {
+  acceptedWeightKg: number;
+  verifiedBagsCount: number;
+  cleanBagsCount: number;
+  averagePurityPct: number;
+  cleanStreak: number;
+  weightPoints: number;
+  bagPoints: number;
+  purityBonusPoints: number;
+  consistencyBonusPoints: number;
+  adjustmentPoints: number;
+  totalPoints: number;
+}
+
+export type PointsTransactionType =
+  | 'bag_verified'
+  | 'bag_reverified_delta'
+  | 'bag_rejected_reversal'
+  | 'admin_adjustment'
+  | 'audit_recalculation';
+
+export interface PointsTransactionRecord {
+  id: string;
+  residentId: string;
+  bagId?: string;
+  type: PointsTransactionType;
+  weightPoints: number;
+  bagPoints: number;
+  purityBonusPoints: number;
+  consistencyBonusPoints: number;
+  adjustmentPoints: number;
+  totalPoints: number;
+  acceptedWeightKg: number;
+  verifiedBagsDelta: number;
+  cleanBagsDelta: number;
+  bagPurityPct?: number;
+  scoringConfigVersion: number;
+  scoringConfigSnapshot: ScoringConfig;
+  timestamp: string;
+  createdAt: string;
+  actorId: string;
+  actorRole: UserRole | 'system';
+  reason: string;
+}
+
 export interface LeaderboardEntry {
   rank: number;
   residentId: string;
@@ -293,11 +356,17 @@ export interface LeaderboardEntry {
   ward: string;
   points: number;
   totalKg: number;
+  verifiedBags: number;
+  cleanBags: number;
+  averagePurityPct: number;
   weeklyStreak: number;
+  scoreBreakdown: ScoreBreakdown;
   badges: string[];
   isCurrentUser?: boolean;
   pointsToNextRank?: number;
 }
+
+export type PeriodLeaderboards = Record<LeaderboardPeriod, LeaderboardEntry[]>;
 
 export interface CertificateRecord {
   id: string; // e.g. CERT-2026-NOV-001
@@ -414,6 +483,8 @@ export type SyncEventType =
   | 'bag_submitted'
   | 'bag_verified'
   | 'reward_config_updated'
+  | 'scoring_config_updated'
+  | 'points_adjusted'
   | 'worker_updated'
   | 'notification_updated'
   | 'system_reset';

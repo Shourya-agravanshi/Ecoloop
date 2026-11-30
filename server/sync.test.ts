@@ -6,6 +6,12 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { createApp } from './app';
 import { BackendDatabase } from './db';
+import {
+  buildPointsTransactionsFromBags,
+  computeLeaderboardForPeriod,
+  DEFAULT_SCORING_CONFIG,
+} from '../src/utils/leaderboardScoring';
+import type { RecyclingBagRecord, ResidentProfile } from '../src/types';
 
 async function startTestServer(dbPath: string): Promise<{
   baseUrl: string;
@@ -662,6 +668,246 @@ async function runAllTests() {
     sseB3.close();
     console.log('✅ Test 10 Passed: Complete bag purity, streak/milestones, delta reward, config & SSE sync verified');
 
+    // ---------------- TEST 11: Mandatory Leaderboard Scoring, Residents A/B/C, Period Isolation & Audit ----------------
+    // 1. Seed consistency: Priya Sharma (RES-1042, 73.5 kg lifetime) ranks #1 across all periods,
+    //    and weekly weight != lifetime weight (no period mixing!)
+    for (const p of ['weekly', 'monthly', 'annual', 'all_time'] as const) {
+      const lbRes = await apiJson(srv.baseUrl, `/api/leaderboard?period=${p}`, { token: devBToken });
+      assert.equal(lbRes.status, 200);
+      assert.equal(lbRes.body.entries[0].residentId, 'RES-1042', `Priya must rank #1 in ${p}`);
+      const b0 = lbRes.body.entries[0].scoreBreakdown;
+      assert.equal(
+        Number((b0.weightPoints + b0.bagPoints + b0.purityBonusPoints + b0.consistencyBonusPoints + b0.adjustmentPoints).toFixed(2)),
+        lbRes.body.entries[0].points
+      );
+    }
+
+    // 2. Residents A, B, C deterministic scoring & ranking verification:
+    //    Resident A: 10 kg accepted, 5 verified bags (reaching 10 clean streak), 95% purity
+    //    Resident B: 20 kg accepted, 3 verified bags, 80% purity, 3 clean streak
+    //    Resident C: 5 kg accepted, 5 verified bags (15 clean streak), 98% purity
+    const unitNow = '2026-11-30T10:00:00.000Z';
+    const mkRes = (id: string, name: string): ResidentProfile => ({
+      id,
+      name,
+      username: id.toLowerCase(),
+      phone: '',
+      email: '',
+      address: '',
+      ward: 'Ward 14',
+      apartment: 'A-1',
+      society: 'Test Society',
+      totalDeposits: 0,
+      cleanStreak: 0,
+      walletBalance: 0,
+      reservedBalance: 0,
+      lifetimeEarnings: 0,
+      status: 'active',
+      registeredDate: '2026-11-01',
+      pointsWeekly: 0,
+      pointsMonthly: 0,
+      pointsAnnual: 0,
+      pointsAllTime: 0,
+      totalKgRecycled: 0,
+      badges: [],
+    });
+    const mkVerifiedBag = (
+      id: string,
+      residentId: string,
+      acceptedWeightKg: number,
+      purityPct: number,
+      verifiedAt = unitNow
+    ): RecyclingBagRecord => ({
+      id,
+      residentId,
+      residentName: residentId,
+      ward: 'Ward 14',
+      kioskName: 'Test',
+      bagColor: 'blue',
+      wasteCategory: 'plastic',
+      submittedWeightKg: Number((acceptedWeightKg / (purityPct / 100)).toFixed(2)),
+      measuredWeightKg: Number((acceptedWeightKg / (purityPct / 100)).toFixed(2)),
+      acceptedWeightKg,
+      rejectedWeightKg: 0,
+      purityPct,
+      status: 'verified',
+      submittedAt: verifiedAt,
+      verifiedAt,
+    });
+
+    const abcResidents = [
+      mkRes('RES-A', 'Resident A'),
+      mkRes('RES-B', 'Resident B'),
+      mkRes('RES-C', 'Resident C'),
+    ];
+    // For Resident A: 5 earlier clean bags (last month, non-weekly 0 kg or prior streak 5) + 5 current-week bags totaling 10 kg @ 95% (reaches streak 10 -> +50 bonus!)
+    // Actually let's place Resident A's 5 prior clean bags in Oct so Weekly & All-Time test both!
+    const abcBags: RecyclingBagRecord[] = [
+      // Resident A prior 5 clean bags in Oct (builds clean streak 5, 0 kg in weekly check; or wait: let's check pure 10kg/5bags/10streak cleanly)
+      ...Array.from({ length: 5 }, (_, i) =>
+        mkVerifiedBag(`A-OCT-${i}`, 'RES-A', 2, 95, `2026-10-0${i + 1}T10:00:00.000Z`)
+      ),
+      ...Array.from({ length: 5 }, (_, i) =>
+        mkVerifiedBag(`A-WK-${i}`, 'RES-A', 2, 95, `2026-11-30T0${i + 1}:00:00.000Z`)
+      ),
+      // Resident B: 3 verified bags totaling 20 kg @ 80% purity (streak 0 since <90% clean threshold, or 3 bags 80%)
+      mkVerifiedBag('B-1', 'RES-B', 7, 80, '2026-11-30T02:00:00.000Z'),
+      mkVerifiedBag('B-2', 'RES-B', 7, 80, '2026-11-30T03:00:00.000Z'),
+      mkVerifiedBag('B-3', 'RES-B', 6, 80, '2026-11-30T04:00:00.000Z'),
+      // Resident C: 10 earlier clean bags in Oct + 5 bags of 1 kg (5 kg total) @ 98% in Nov week (streak 15)
+      ...Array.from({ length: 10 }, (_, i) =>
+        mkVerifiedBag(`C-OCT-${i}`, 'RES-C', 1, 98, `2026-10-${String(i + 1).padStart(2, '0')}T10:00:00.000Z`)
+      ),
+      ...Array.from({ length: 5 }, (_, i) =>
+        mkVerifiedBag(`C-WK-${i}`, 'RES-C', 1, 98, `2026-11-30T0${i + 1}:00:00.000Z`)
+      ),
+      // Pending & Rejected bags must NEVER contribute points!
+      {
+        id: 'C-PENDING',
+        residentId: 'RES-C',
+        residentName: 'RES-C',
+        ward: 'Ward 14',
+        kioskName: 'Test',
+        bagColor: 'blue',
+        wasteCategory: 'plastic',
+        submittedWeightKg: 100,
+        status: 'pending',
+        submittedAt: '2026-11-30T08:00:00.000Z',
+      },
+      {
+        id: 'C-REJECTED',
+        residentId: 'RES-C',
+        residentName: 'RES-C',
+        ward: 'Ward 14',
+        kioskName: 'Test',
+        bagColor: 'blue',
+        wasteCategory: 'plastic',
+        submittedWeightKg: 100,
+        measuredWeightKg: 100,
+        acceptedWeightKg: 0,
+        rejectedWeightKg: 100,
+        purityPct: 0,
+        status: 'rejected',
+        submittedAt: '2026-11-30T08:10:00.000Z',
+        verifiedAt: '2026-11-30T08:20:00.000Z',
+      },
+    ];
+    const abcTx = buildPointsTransactionsFromBags({
+      bags: abcBags,
+      config: DEFAULT_SCORING_CONFIG,
+    });
+    const abcWeekly = computeLeaderboardForPeriod({
+      residents: abcResidents,
+      bags: abcBags,
+      pointsTransactions: abcTx,
+      period: 'weekly',
+      config: DEFAULT_SCORING_CONFIG,
+      referenceDate: new Date('2026-11-30T12:00:00.000Z'),
+    });
+    // Weekly verification of Residents A (10kg, 5 bags, 95%, hits 10 streak -> +50):
+    //   Weight=100, Bag=25, Purity=20, Streak10=50 => 195 pts!
+    // Resident B (20kg, 3 bags, 80%, 0 streak):
+    //   Weight=200, Bag=15, Purity=20 (10%), Streak=0 => 235 pts!
+    // Resident C (5kg, 5 bags, 98%, streak=15):
+    //   Weight=50, Bag=25, Purity=10 (20%), Streak=0 (10 was hit in Oct) => 85 pts!
+    const wB = abcWeekly.find((e) => e.residentId === 'RES-B')!;
+    const wA = abcWeekly.find((e) => e.residentId === 'RES-A')!;
+    const wC = abcWeekly.find((e) => e.residentId === 'RES-C')!;
+    assert.equal(wB.points, 235);
+    assert.equal(wB.totalKg, 20);
+    assert.equal(wB.verifiedBags, 3);
+    assert.equal(wB.averagePurityPct, 80);
+    assert.equal(wA.points, 195);
+    assert.equal(wA.scoreBreakdown.weightPoints, 100);
+    assert.equal(wA.scoreBreakdown.bagPoints, 25);
+    assert.equal(wA.scoreBreakdown.purityBonusPoints, 20);
+    assert.equal(wA.scoreBreakdown.consistencyBonusPoints, 50);
+    assert.equal(wC.points, 85);
+    assert.equal(wB.rank, 1);
+    assert.equal(wA.rank, 2);
+    assert.equal(wC.rank, 3);
+
+    // Deterministic tie-breaker test (same points -> higher kg wins!)
+    const tieRes = [mkRes('TIE-LOWKG', 'Low Kg'), mkRes('TIE-HIGHKG', 'High Kg')];
+    const tieBags: RecyclingBagRecord[] = [
+      mkVerifiedBag('T-1', 'TIE-LOWKG', 5, 95, unitNow),
+      mkVerifiedBag('T-2', 'TIE-HIGHKG', 6, 70, unitNow), // same points: adjust via tx
+    ];
+    const tieTx = [
+      {
+        ...buildPointsTransactionsFromBags({ bags: [tieBags[0]], config: DEFAULT_SCORING_CONFIG })[0],
+        totalPoints: 100,
+        weightPoints: 100,
+        bagPoints: 0,
+        purityBonusPoints: 0,
+      },
+      {
+        ...buildPointsTransactionsFromBags({ bags: [tieBags[1]], config: DEFAULT_SCORING_CONFIG })[0],
+        totalPoints: 100,
+        weightPoints: 100,
+        bagPoints: 0,
+        purityBonusPoints: 0,
+      },
+    ];
+    const tieLb = computeLeaderboardForPeriod({
+      residents: tieRes,
+      bags: tieBags,
+      pointsTransactions: tieTx,
+      period: 'weekly',
+      config: DEFAULT_SCORING_CONFIG,
+      referenceDate: new Date('2026-11-30T12:00:00.000Z'),
+    });
+    assert.equal(tieLb[0].residentId, 'TIE-HIGHKG');
+    assert.equal(tieLb[0].rank, 1);
+    assert.equal(tieLb[1].rank, 2);
+
+    // 3. Live API end-to-end: Admin Scoring Config v2 preserves historical transactions,
+    //    Admin Adjustment & Recalculation Audit work and broadcast SSE!
+    const sseB4 = listenSse(srv.baseUrl, devBToken);
+    await sseB4.waitForEvent('connected');
+
+    const scoringCfgRes = await apiJson(srv.baseUrl, '/api/scoring-config', {
+      method: 'PATCH',
+      token: adminToken,
+      body: { pointsPerKg: 15, pointsPerVerifiedBag: 8 },
+    });
+    assert.equal(scoringCfgRes.status, 200);
+    assert.equal(scoringCfgRes.body.scoringConfig.version, 2);
+    await sseB4.waitForEvent('scoring_config_updated');
+
+    // Historical points transactions stay at v1!
+    const adminBootV2 = await apiJson(srv.baseUrl, '/api/bootstrap', { token: adminToken });
+    const oldSeedTx = adminBootV2.body.data.pointsTransactions.find((t: any) => t.bagId === 'BAG-2026-909');
+    assert.equal(oldSeedTx.scoringConfigVersion, 1);
+
+    // Worker cannot alter scoring config
+    const workerScoringErr = await apiJson(srv.baseUrl, '/api/scoring-config', {
+      method: 'PATCH',
+      token: workerToken,
+      body: { pointsPerKg: 999 },
+    });
+    assert.equal(workerScoringErr.status, 403);
+
+    // Audited adjustment & recalculation
+    const ptsAdjRes = await apiJson(srv.baseUrl, '/api/points/adjust', {
+      method: 'POST',
+      token: adminToken,
+      headers: { 'Idempotency-Key': 'test11-adj-1' },
+      body: { residentId: 'RES-1042', pointsDelta: 25, reason: 'Community clean-up drive bonus' },
+    });
+    assert.equal(ptsAdjRes.status, 201);
+    await sseB4.waitForEvent('points_adjusted');
+
+    const recalcRes = await apiJson(srv.baseUrl, '/api/points/recalculate', {
+      method: 'POST',
+      token: adminToken,
+      body: { residentId: 'RES-1042', reason: 'Apply v2 rates per committee decision' },
+    });
+    assert.equal(recalcRes.status, 200);
+    assert.ok(recalcRes.body.adjustedCount >= 1);
+    sseB4.close();
+    console.log('✅ Test 11 Passed: Leaderboard scoring formula, Residents A/B/C, tie-breaking, rule versioning & SSE sync verified');
+
     // 3. Logout on Device A does NOT log out Device B!
     await apiJson(srv.baseUrl, '/api/auth/logout', { method: 'POST', token: devAToken });
     const devAAfterLogout = await apiJson(srv.baseUrl, '/api/auth/me', { token: devAToken });
@@ -670,7 +916,7 @@ async function runAllTests() {
     assert.equal(devBAfterALogout.status, 200);
 
     console.log('✅ Test 9 Passed: Complaints lifecycle, DB ledger immutability triggers, and per-device logout verified\n');
-    console.log('🎉 ALL 10 MANDATORY MULTI-DEVICE, SECURITY & RECYCLING PERFORMANCE TESTS PASSED!');
+    console.log('🎉 ALL 11 MANDATORY MULTI-DEVICE, SECURITY, RECYCLING & LEADERBOARD TESTS PASSED!');
   } finally {
     await srv.close();
     fs.rmSync(tmpDir, { recursive: true, force: true });

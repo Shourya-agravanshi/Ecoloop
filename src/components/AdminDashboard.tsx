@@ -76,6 +76,7 @@ import type {
   LeaderboardPeriod,
   PayoutRecord,
   PointsRuleConfig,
+  PointsTransactionRecord,
   RecyclingActivityType,
   RecyclingBagRecord,
   RecyclingRewardConfig,
@@ -83,12 +84,14 @@ import type {
   RedeemableReward,
   ResidentProfile,
   RewardRedemption,
+  ScoringConfig,
   WalletTransactionRecord,
   WithdrawalStatus,
   WorkerProfile,
   WorkerRoleType,
 } from '../types';
 import { AdminRecyclingPerformanceTab } from './AdminRecyclingPerformanceTab';
+import { AdminScoringManagement } from './AdminScoringManagement';
 
 interface AdminDashboardProps {
   language: Language;
@@ -128,6 +131,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   );
   const [recyclingBags, setRecyclingBags] = useState<RecyclingBagRecord[]>(() => store.getRecyclingBags());
   const [rewardConfig, setRewardConfig] = useState<RecyclingRewardConfig>(() => store.getRewardConfig());
+  const [scoringConfig, setScoringConfig] = useState<ScoringConfig>(() => store.getScoringConfig());
+  const [pointsTransactions, setPointsTransactions] = useState<PointsTransactionRecord[]>(
+    () => store.getPointsTransactions()
+  );
 
   // Admin Payout Review / Adjustment State
   const [payoutStatusFilter, setPayoutStatusFilter] = useState<'all' | WithdrawalStatus>('all');
@@ -352,6 +359,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       setAdminLeaderboard(store.getLeaderboard(adminLeaderboardPeriod));
       setRecyclingBags(store.getRecyclingBags());
       setRewardConfig(store.getRewardConfig());
+      setScoringConfig(store.getScoringConfig());
+      setPointsTransactions(store.getPointsTransactions());
     };
     syncLocal();
     store.syncWithBackend();
@@ -1884,6 +1893,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </div>
           </div>
 
+          {/* Admin Leaderboard Scoring Formula Configurator & Audit Ledger */}
+          <AdminScoringManagement
+            residents={residents}
+            scoringConfig={scoringConfig}
+            pointsTransactions={pointsTransactions}
+            onShowToast={showToast}
+            onSaveScoringConfig={(updates) => store.updateScoringConfig(updates)}
+            onAdjustPoints={(params) => store.adjustResidentPoints(params)}
+            onRecalculateAudit={(params) => store.recalculatePointsAudit(params)}
+          />
+
           {/* Section 1: Configurable Points Table */}
           <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900 shadow-sm">
             <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
@@ -2071,14 +2091,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         </p>
                       </td>
                       <td className="py-3 px-4 text-center font-mono font-bold text-slate-700 dark:text-slate-300">
-                        {entry.totalKg} kg
+                        {entry.totalKg.toFixed(1)} kg
+                        <span className="block text-[10px] font-normal text-slate-400">
+                          {entry.verifiedBags} bags · {entry.averagePurityPct.toFixed(1)}% purity
+                        </span>
                       </td>
                       <td className="py-3 px-4 text-center font-semibold text-amber-600 dark:text-amber-400">
-                        {entry.weeklyStreak} wks
+                        {entry.weeklyStreak} bags
                       </td>
                       <td className="py-3 px-4 text-right">
                         <span className="font-mono font-extrabold text-emerald-600 dark:text-emerald-400">
                           +{entry.points} pts
+                        </span>
+                        <span className="block text-[10px] text-slate-400 font-mono">
+                          W:{entry.scoreBreakdown.weightPoints} B:{entry.scoreBreakdown.bagPoints} P:{entry.scoreBreakdown.purityBonusPoints} S:{entry.scoreBreakdown.consistencyBonusPoints}
                         </span>
                       </td>
                     </tr>

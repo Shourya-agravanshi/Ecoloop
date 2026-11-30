@@ -10,9 +10,11 @@ import type {
   LeaderboardEntry,
   LeaderboardPeriod,
   PayoutRecord,
+  PeriodLeaderboards,
   PickupStatus,
   PickupTask,
   PointsRuleConfig,
+  PointsTransactionRecord,
   RecyclingActivityType,
   RecyclingBagRecord,
   RecyclingRewardConfig,
@@ -20,6 +22,7 @@ import type {
   RedeemableReward,
   ResidentProfile,
   RewardRedemption,
+  ScoringConfig,
   SyncEventPayload,
   SyncStateInfo,
   UserRole,
@@ -27,6 +30,10 @@ import type {
   WasteMaterialCategory,
   WorkerProfile,
 } from '../types';
+import {
+  computeLeaderboardForPeriod,
+  DEFAULT_SCORING_CONFIG,
+} from '../utils/leaderboardScoring';
 import { DEFAULT_REWARD_CONFIG } from '../utils/recyclingPerformance';
 import { authService } from './auth';
 
@@ -57,6 +64,9 @@ class AppStore {
   private recyclingBags: RecyclingBagRecord[] = [];
   private rewardConfig: RecyclingRewardConfig = DEFAULT_REWARD_CONFIG;
   private unlockedMilestonesByResident: Record<string, number[]> = {};
+  private scoringConfig: ScoringConfig = DEFAULT_SCORING_CONFIG;
+  private pointsTransactions: PointsTransactionRecord[] = [];
+  private leaderboards: PeriodLeaderboards = { weekly: [], monthly: [], annual: [], all_time: [] };
 
   private listeners: (() => void)[] = [];
   private eventListeners: ((evt: SyncEventPayload) => void)[] = [];
@@ -108,6 +118,9 @@ class AppStore {
     this.recyclingBags = [];
     this.rewardConfig = DEFAULT_REWARD_CONFIG;
     this.unlockedMilestonesByResident = {};
+    this.scoringConfig = DEFAULT_SCORING_CONFIG;
+    this.pointsTransactions = [];
+    this.leaderboards = { weekly: [], monthly: [], annual: [], all_time: [] };
     this.revision = 0;
     this.lastSyncAt = null;
     this.notify();
@@ -365,6 +378,11 @@ class AppStore {
           if (d.unlockedMilestonesByResident && typeof d.unlockedMilestonesByResident === 'object') {
             this.unlockedMilestonesByResident = d.unlockedMilestonesByResident;
           }
+          if (d.scoringConfig) this.scoringConfig = d.scoringConfig;
+          if (Array.isArray(d.pointsTransactions)) this.pointsTransactions = d.pointsTransactions;
+          if (d.leaderboards && typeof d.leaderboards === 'object') {
+            this.leaderboards = d.leaderboards;
+          }
 
           this.notify();
           return true;
@@ -525,62 +543,36 @@ class AppStore {
     return [...(this.unlockedMilestonesByResident[residentId] || [])];
   }
 
+  public getScoringConfig(): ScoringConfig {
+    return this.scoringConfig;
+  }
+
+  public getPointsTransactions(residentId?: string): PointsTransactionRecord[] {
+    const list = residentId
+      ? this.pointsTransactions.filter((t) => t.residentId === residentId)
+      : [...this.pointsTransactions];
+    return [...list].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }
+
   public getLeaderboard(period: LeaderboardPeriod, currentResidentId?: string): LeaderboardEntry[] {
-    const list = [...this.residents];
-    list.sort((a, b) => {
-      const aPts =
-        period === 'weekly'
-          ? a.pointsWeekly || 0
-          : period === 'monthly'
-            ? a.pointsMonthly || 0
-            : period === 'annual'
-              ? a.pointsAnnual || 0
-              : a.pointsAllTime || 0;
-      const bPts =
-        period === 'weekly'
-          ? b.pointsWeekly || 0
-          : period === 'monthly'
-            ? b.pointsMonthly || 0
-            : period === 'annual'
-              ? b.pointsAnnual || 0
-              : b.pointsAllTime || 0;
-
-      if (bPts !== aPts) return bPts - aPts;
-      return (b.totalKgRecycled || 0) - (a.totalKgRecycled || 0);
-    });
-
-    const entries: LeaderboardEntry[] = list.map((res, index) => {
-      const points =
-        period === 'weekly'
-          ? res.pointsWeekly || 0
-          : period === 'monthly'
-            ? res.pointsMonthly || 0
-            : period === 'annual'
-              ? res.pointsAnnual || 0
-              : res.pointsAllTime || 0;
-
-      return {
-        rank: index + 1,
-        residentId: res.id,
-        name: res.name,
-        avatarUrl: res.avatarUrl,
-        society: res.society || 'Indiranagar Society',
-        flatNumber: res.privacyHideFlat ? 'Flat Protected' : res.apartment || 'Apartment',
-        ward: res.ward,
-        points,
-        totalKg: res.totalKgRecycled || 0,
-        weeklyStreak: res.cleanStreak || 0,
-        badges: res.badges || ['Eco Recycler'],
-        isCurrentUser: currentResidentId ? res.id === currentResidentId : false,
-      };
-    });
-
-    for (let i = 0; i < entries.length; i++) {
-      entries[i].pointsToNextRank =
-        i === 0 ? 0 : Math.max(1, entries[i - 1].points - entries[i].points + 1);
+    const serverList = this.leaderboards?.[period];
+    if (Array.isArray(serverList) && serverList.length > 0) {
+      return serverList.map((entry) => ({
+        ...entry,
+        isCurrentUser: currentResidentId ? entry.residentId === currentResidentId : entry.isCurrentUser,
+      }));
     }
 
-    return entries;
+    if (this.residents.length === 0) return [];
+    return computeLeaderboardForPeriod({
+      residents: this.residents,
+      bags: this.recyclingBags,
+      pointsTransactions: this.pointsTransactions,
+      period,
+      config: this.scoringConfig,
+      currentResidentId,
+      maskPrivateFlats: true,
+    });
   }
 
   // ==================== BACKEND-AUTHORITATIVE MUTATIONS ====================
@@ -1054,6 +1046,73 @@ class AppStore {
     await this.syncWithBackend(true);
     this.notifyCrossTab('DATA_MUTATED');
     return { success: true, config: res.data.config };
+  }
+
+  public async updateScoringConfig(
+    updates: Partial<ScoringConfig>
+  ): Promise<{ success: boolean; scoringConfig?: ScoringConfig; error?: string }> {
+    const res = await this.apiRequest<{
+      success: boolean;
+      scoringConfig?: ScoringConfig;
+      error?: string;
+    }>('/api/scoring-config', 'PATCH', updates);
+    if (!res.ok || !res.data?.success) {
+      return {
+        success: false,
+        error: res.error || res.data?.error || 'Failed to update scoring rules.',
+      };
+    }
+    await this.syncWithBackend(true);
+    this.notifyCrossTab('DATA_MUTATED');
+    return { success: true, scoringConfig: res.data.scoringConfig };
+  }
+
+  public async adjustResidentPoints(params: {
+    residentId: string;
+    pointsDelta: number;
+    reason: string;
+    idempotencyKey?: string;
+  }): Promise<{ success: boolean; transaction?: PointsTransactionRecord; error?: string }> {
+    const key = params.idempotencyKey || generateIdempotencyKey('pts');
+    const res = await this.apiRequest<{
+      success: boolean;
+      transaction?: PointsTransactionRecord;
+      error?: string;
+    }>(
+      '/api/points/adjust',
+      'POST',
+      { ...params, idempotencyKey: key },
+      { 'Idempotency-Key': key }
+    );
+    if (!res.ok || !res.data?.success) {
+      return {
+        success: false,
+        error: res.error || res.data?.error || 'Failed to adjust resident points.',
+      };
+    }
+    await this.syncWithBackend(true);
+    this.notifyCrossTab('DATA_MUTATED');
+    return { success: true, transaction: res.data.transaction };
+  }
+
+  public async recalculatePointsAudit(params: {
+    residentId?: string;
+    reason: string;
+  }): Promise<{ success: boolean; adjustedCount?: number; error?: string }> {
+    const res = await this.apiRequest<{
+      success: boolean;
+      adjustedCount?: number;
+      error?: string;
+    }>('/api/points/recalculate', 'POST', params);
+    if (!res.ok || !res.data?.success) {
+      return {
+        success: false,
+        error: res.error || res.data?.error || 'Audited recalculation failed.',
+      };
+    }
+    await this.syncWithBackend(true);
+    this.notifyCrossTab('DATA_MUTATED');
+    return { success: true, adjustedCount: res.data.adjustedCount };
   }
 
   public async resetToDefaults(): Promise<{ success: boolean; error?: string }> {

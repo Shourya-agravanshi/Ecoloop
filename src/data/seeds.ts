@@ -4,6 +4,7 @@ import type {
   Complaint,
   PayoutRecord,
   PointsRuleConfig,
+  PointsTransactionRecord,
   RecyclingBagRecord,
   RecyclingVerificationRecord,
   RedeemableReward,
@@ -12,6 +13,11 @@ import type {
   WasteMaterialCategory,
   WorkerProfile,
 } from '../types.js';
+import {
+  buildPointsTransactionsFromBags,
+  computeLeaderboardForPeriod,
+  DEFAULT_SCORING_CONFIG,
+} from '../utils/leaderboardScoring.js';
 import {
   calculateBagPurity,
   calculateBagReward,
@@ -921,8 +927,8 @@ export const INITIAL_RECYCLING_BAGS: RecyclingBagRecord[] = [
     wasteCategory: 'glass',
     measuredWeightKg: 12.0,
     acceptedWeightKg: 11.5,
-    submittedAt: '2026-11-18T09:00:00.000Z',
-    verifiedAt: '2026-11-18T11:15:00.000Z',
+    submittedAt: '2026-11-30T05:30:00.000Z',
+    verifiedAt: '2026-11-30T07:15:00.000Z',
     streakAfter: 4,
     prevUnlocked: [3],
     notes: 'Intact clean glass jars & bottles.',
@@ -937,7 +943,7 @@ export const INITIAL_RECYCLING_BAGS: RecyclingBagRecord[] = [
     wasteCategory: 'plastic',
     submittedWeightKg: 3.6,
     status: 'pending',
-    submittedAt: '2026-11-28T10:00:00.000Z',
+    submittedAt: '2026-11-30T08:00:00.000Z',
   },
 
   // Rajesh Patel (RES-1043)
@@ -967,8 +973,8 @@ export const INITIAL_RECYCLING_BAGS: RecyclingBagRecord[] = [
     wasteCategory: 'plastic',
     measuredWeightKg: 3.5,
     acceptedWeightKg: 3.2,
-    submittedAt: '2026-11-10T09:00:00.000Z',
-    verifiedAt: '2026-11-10T10:45:00.000Z',
+    submittedAt: '2026-11-30T05:00:00.000Z',
+    verifiedAt: '2026-11-30T06:45:00.000Z',
     streakAfter: 1,
     prevUnlocked: [],
     notes: 'Clean plastic bottles.',
@@ -1001,8 +1007,8 @@ export const INITIAL_RECYCLING_BAGS: RecyclingBagRecord[] = [
     wasteCategory: 'metal',
     measuredWeightKg: 4.5,
     acceptedWeightKg: 4.4,
-    submittedAt: '2026-11-14T09:00:00.000Z',
-    verifiedAt: '2026-11-14T15:10:00.000Z',
+    submittedAt: '2026-11-30T04:30:00.000Z',
+    verifiedAt: '2026-11-30T06:15:00.000Z',
     streakAfter: 2,
     prevUnlocked: [],
     notes: 'Sorted clean metal cans.',
@@ -1053,16 +1059,55 @@ export const INITIAL_RECYCLING_BAGS: RecyclingBagRecord[] = [
     wasteCategory: 'metal',
     measuredWeightKg: 4.0,
     acceptedWeightKg: 3.9,
-    submittedAt: '2026-11-16T09:00:00.000Z',
-    verifiedAt: '2026-11-16T12:10:00.000Z',
+    submittedAt: '2026-11-30T04:00:00.000Z',
+    verifiedAt: '2026-11-30T05:45:00.000Z',
     streakAfter: 2,
     prevUnlocked: [],
     notes: 'Clean sorted aluminium & steel.',
   }),
 ];
 
-// Keep every seeded resident's wallet, lifetime earnings, recycled weight & streak
-// mathematically synchronized with INITIAL_RECYCLING_BAGS and INITIAL_PAYOUTS.
+export const INITIAL_POINTS_TRANSACTIONS: PointsTransactionRecord[] =
+  buildPointsTransactionsFromBags({
+    bags: INITIAL_RECYCLING_BAGS,
+    config: DEFAULT_SCORING_CONFIG,
+  });
+
+// Keep every seeded resident's wallet, lifetime earnings, recycled weight, streak & period points
+// mathematically synchronized with INITIAL_RECYCLING_BAGS, INITIAL_POINTS_TRANSACTIONS and INITIAL_PAYOUTS.
+const seedWeekly = computeLeaderboardForPeriod({
+  residents: INITIAL_RESIDENTS,
+  bags: INITIAL_RECYCLING_BAGS,
+  pointsTransactions: INITIAL_POINTS_TRANSACTIONS,
+  period: 'weekly',
+  config: DEFAULT_SCORING_CONFIG,
+  referenceDate: new Date('2026-11-30T12:00:00.000Z'),
+});
+const seedMonthly = computeLeaderboardForPeriod({
+  residents: INITIAL_RESIDENTS,
+  bags: INITIAL_RECYCLING_BAGS,
+  pointsTransactions: INITIAL_POINTS_TRANSACTIONS,
+  period: 'monthly',
+  config: DEFAULT_SCORING_CONFIG,
+  referenceDate: new Date('2026-11-30T12:00:00.000Z'),
+});
+const seedAnnual = computeLeaderboardForPeriod({
+  residents: INITIAL_RESIDENTS,
+  bags: INITIAL_RECYCLING_BAGS,
+  pointsTransactions: INITIAL_POINTS_TRANSACTIONS,
+  period: 'annual',
+  config: DEFAULT_SCORING_CONFIG,
+  referenceDate: new Date('2026-11-30T12:00:00.000Z'),
+});
+const seedAllTime = computeLeaderboardForPeriod({
+  residents: INITIAL_RESIDENTS,
+  bags: INITIAL_RECYCLING_BAGS,
+  pointsTransactions: INITIAL_POINTS_TRANSACTIONS,
+  period: 'all_time',
+  config: DEFAULT_SCORING_CONFIG,
+  referenceDate: new Date('2026-11-30T12:00:00.000Z'),
+});
+
 for (const resident of INITIAL_RESIDENTS) {
   const verifiedBags = INITIAL_RECYCLING_BAGS.filter(
     (b) => b.residentId === resident.id && b.status === 'verified'
@@ -1091,4 +1136,9 @@ for (const resident of INITIAL_RESIDENTS) {
     resident.lifetimeEarnings = Number(earned.toFixed(2));
     resident.walletBalance = Number(Math.max(0, earned - completedWithdrawn).toFixed(2));
   }
+
+  resident.pointsWeekly = seedWeekly.find((e) => e.residentId === resident.id)?.points ?? 0;
+  resident.pointsMonthly = seedMonthly.find((e) => e.residentId === resident.id)?.points ?? 0;
+  resident.pointsAnnual = seedAnnual.find((e) => e.residentId === resident.id)?.points ?? 0;
+  resident.pointsAllTime = seedAllTime.find((e) => e.residentId === resident.id)?.points ?? 0;
 }

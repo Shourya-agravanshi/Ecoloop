@@ -72,6 +72,7 @@ import type {
   RedeemableReward,
   ResidentProfile,
   RewardRedemption,
+  ScoringConfig,
   SyncStateInfo,
   WalletTransactionRecord,
   WasteMaterialCategory,
@@ -194,6 +195,9 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
   const [pointsConfig, setPointsConfig] = useState<PointsRuleConfig[]>(
     () => store.getPointsConfig()
   );
+  const [scoringConfig, setScoringConfig] = useState<ScoringConfig>(
+    () => store.getScoringConfig()
+  );
   const [certificatesModalOpen, setCertificatesModalOpen] = useState(false);
   const [rewardsModalOpen, setRewardsModalOpen] = useState(false);
 
@@ -249,6 +253,7 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
       setRewards(store.getRedeemableRewards());
       setRedemptions(store.getRedemptions(residentId));
       setPointsConfig(store.getPointsConfig());
+      setScoringConfig(store.getScoringConfig());
       setRecyclingBags(store.getRecyclingBags(residentId));
       setRewardConfig(store.getRewardConfig());
       setUnlockedMilestones(store.getUnlockedMilestones(residentId));
@@ -278,7 +283,13 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
     }
   };
 
-  const userRank = leaderboardEntries.find((e) => e.residentId === residentId)?.rank || 1;
+  const weeklyLeaderboardEntry = store
+    .getLeaderboard('weekly', residentId)
+    .find((e) => e.residentId === residentId);
+  const allTimeLeaderboardEntry = store
+    .getLeaderboard('all_time', residentId)
+    .find((e) => e.residentId === residentId);
+  const userRank = weeklyLeaderboardEntry?.rank || 1;
 
   const handleSubmitWithdrawal = async (params: {
     amount: number;
@@ -774,10 +785,11 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
                     </span>
                   </div>
                   <h3 className="mt-1 text-base font-bold text-slate-900 dark:text-white">
-                    {profile.pointsWeekly} pts earned this week · {profile.pointsAllTime} total points
+                    {weeklyLeaderboardEntry?.points ?? profile.pointsWeekly} weekly pts ·{' '}
+                    {allTimeLeaderboardEntry?.points ?? profile.pointsAllTime} all-time pts
                   </h3>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    {profile.id === 'RES-1042' ? computedTotalKg : profile.totalKgRecycled} kg verified recycled · {certificates.length} Appreciation Certificates Conferred
+                    {displayTotalKg} kg verified recycled · {certificates.length} Appreciation Certificates Conferred
                   </p>
                 </div>
               </div>
@@ -1124,6 +1136,7 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
           period={leaderboardPeriod}
           onPeriodChange={handlePeriodChange}
           pointsConfig={pointsConfig}
+          scoringConfig={scoringConfig}
           onOpenCertificates={() => setCertificatesModalOpen(true)}
         />
       )}
