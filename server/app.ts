@@ -23,7 +23,7 @@ export function createApp(db: BackendDatabase = defaultDb) {
     res.header('Access-Control-Allow-Methods', 'GET, POST, PATCH, PUT, DELETE, OPTIONS');
     res.header(
       'Access-Control-Allow-Headers',
-      'Origin, X-Requested-With, Content-Type, Accept, Authorization, Idempotency-Key, X-Gateway-Signature'
+      'Origin, X-Requested-With, Content-Type, Accept, Authorization, Idempotency-Key, X-Gateway-Signature, X-EcoLoop-Device-Secret, X-EcoLoop-Device-Signature'
     );
     res.header('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
     res.header('Pragma', 'no-cache');
@@ -61,12 +61,49 @@ export function createApp(db: BackendDatabase = defaultDb) {
     next();
   }
 
+  const recentApiFailuresBySource = new Map<string, number[]>();
+
+  function trackSuspiciousTraffic(sourceKey: string, endpoint: string, user?: AuthUser) {
+    const now = Date.now();
+    const windowMs = 60 * 1000;
+    const prev = (recentApiFailuresBySource.get(sourceKey) || []).filter((t) => now - t < windowMs);
+    prev.push(now);
+    recentApiFailuresBySource.set(sourceKey, prev);
+
+    const cfg = db.getSecurityConfigSnapshot();
+    const burstThreshold = Math.max(5, cfg?.abnormalApiBurstThreshold || 25);
+    if (prev.length === burstThreshold) {
+      db.recordBackendSecurityEvent({
+        threatType: 'suspicious_api_traffic',
+        severity: 'warning',
+        source: 'network_monitor',
+        description: `Repeated abnormal/unauthorized requests (${prev.length} within 60s) from source '${sourceKey}'.`,
+        evidenceLog: `source=${sourceKey} | endpoint=${endpoint} | countIn60s=${prev.length} | actor=${user?.username || 'anonymous'}`,
+        actorId: user?.id,
+        actorName: user?.name,
+      });
+    }
+  }
+
   function requireRole(...roles: UserRole[]) {
     return (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
       if (!req.user) {
         return res.status(401).json({ success: false, code: 'UNAUTHORIZED', error: 'Unauthorized' });
       }
       if (!roles.includes(req.user.role)) {
+        const sourceIp = String(req.ip || req.headers['x-forwarded-for'] || 'unknown');
+        const isConfigAttempt =
+          req.originalUrl.includes('config') || req.originalUrl.includes('scoring');
+        db.recordBackendSecurityEvent({
+          threatType: isConfigAttempt ? 'unauthorized_config_change' : 'unauthorized_access',
+          severity: 'critical',
+          source: 'backend_security',
+          description: `Unauthorized role '${req.user.role}' (${req.user.username}) attempted ${req.method} ${req.originalUrl}.`,
+          evidenceLog: `endpoint=${req.originalUrl} | method=${req.method} | userId=${req.user.id} | role=${req.user.role} | sourceIp=${sourceIp}`,
+          actorId: req.user.id,
+          actorName: req.user.name,
+        });
+        trackSuspiciousTraffic(`${req.user.id}:${sourceIp}`, req.originalUrl, req.user);
         return res.status(403).json({
           success: false,
           code: 'FORBIDDEN',
@@ -618,6 +655,24 @@ export function createApp(db: BackendDatabase = defaultDb) {
   });
 
   app.patch('/api/kiosks/:id', requireAuth, requireRole('admin', 'worker'), (req: AuthenticatedRequest, res: Response) => {
+    if (db.isMachineControlRestricted(req.params.id)) {
+      db.recordBackendSecurityEvent({
+        machineId: req.params.id,
+        threatType: 'restricted_control_attempt',
+        severity: 'critical',
+        source: 'backend_security',
+        description: `Remote control modification on Machine #${req.params.id} was blocked because remote controls are restricted pending manual inspection.`,
+        evidenceLog: `endpoint=${req.originalUrl} | actor=${req.user!.id} (${req.user!.role}) | status=MACHINE_CONTROL_RESTRICTED`,
+        actorId: req.user!.id,
+        actorName: req.user!.name,
+      });
+      return res.status(409).json({
+        success: false,
+        code: 'MACHINE_CONTROL_RESTRICTED',
+        error: `Machine #${req.params.id} remote controls are restricted due to an active security/inspection hold. Clear manual inspection from Machine Security & Alerts first.`,
+      });
+    }
+
     const updated = db.updateKioskStatus(req.params.id, {
       online: req.body?.online,
       bagStockChange: req.body?.bagStockChange,
@@ -924,6 +979,190 @@ export function createApp(db: BackendDatabase = defaultDb) {
     db.markAllNotificationsRead(req.user!);
     res.json({ success: true, revision: db.getRevision() });
   });
+
+  // ================= MACHINE HARDWARE TELEMETRY & ADMIN SECURITY CENTER =================
+  app.post('/api/machines/:id/telemetry', (req: Request, res: Response) => {
+    const machineId = String(req.params.id || '').trim();
+    const sourceIp = String(req.ip || req.headers['x-forwarded-for'] || 'unknown');
+    const auth = db.verifyMachineTelemetryAuth(
+      machineId,
+      req.headers as Record<string, string | string[] | undefined>,
+      req.body || {}
+    );
+
+    if (!auth.authenticated) {
+      db.recordBackendSecurityEvent({
+        machineId,
+        threatType: 'unauthorized_device_connection',
+        severity: 'critical',
+        source: 'network_monitor',
+        description: `Rejected unauthorized telemetry/device connection attempt for Machine #${machineId}: ${auth.reason}`,
+        evidenceLog: `endpoint=/api/machines/${machineId}/telemetry | sourceIp=${sourceIp} | reason=${auth.reason}`,
+      });
+      trackSuspiciousTraffic(`device:${machineId}:${sourceIp}`, req.originalUrl);
+      return res.status(401).json({
+        success: false,
+        code: 'UNAUTHORIZED_DEVICE',
+        error: `Machine authentication failed: ${auth.reason}`,
+      });
+    }
+
+    const result = db.ingestMachineTelemetry({
+      machineId,
+      payload: req.body || {},
+      sourceIp,
+    });
+
+    if (!result.success) {
+      return res.status(result.statusCode).json({
+        success: false,
+        code: result.code,
+        error: result.error,
+      });
+    }
+
+    res.json({
+      success: true,
+      machine: result.machine,
+      triggeredAlerts: result.triggeredAlerts || [],
+      revision: db.getRevision(),
+    });
+  });
+
+  app.get('/api/security/overview', requireAuth, requireRole('admin'), (_req: AuthenticatedRequest, res: Response) => {
+    res.json({
+      success: true,
+      ...db.getSecurityOverviewForAdmin(),
+    });
+  });
+
+  app.patch('/api/security/config', requireAuth, requireRole('admin'), (req: AuthenticatedRequest, res: Response) => {
+    const result = db.updateSecurityConfig(req.body || {}, req.user!);
+    res.json({
+      ...result,
+      revision: db.getRevision(),
+    });
+  });
+
+  app.get(
+    '/api/security/machines/:id/provisioning',
+    requireAuth,
+    requireRole('admin'),
+    (req: AuthenticatedRequest, res: Response) => {
+      const info = db.getMachineProvisioningInfo(req.params.id);
+      if (!info) {
+        return res.status(404).json({ success: false, error: 'Machine not found.' });
+      }
+      res.json({ success: true, provisioning: info });
+    }
+  );
+
+  app.post(
+    '/api/security/machines/:id/clear-inspection',
+    requireAuth,
+    requireRole('admin'),
+    (req: AuthenticatedRequest, res: Response) => {
+      const result = db.clearMachineInspection(
+        req.params.id,
+        req.user!,
+        typeof req.body?.notes === 'string' ? req.body.notes : undefined
+      );
+      if (!result.success) {
+        const status = result.error?.includes('not found') ? 404 : 400;
+        return res.status(status).json(result);
+      }
+      res.json({ ...result, revision: db.getRevision() });
+    }
+  );
+
+  app.post(
+    '/api/security/alerts/:id/acknowledge',
+    requireAuth,
+    requireRole('admin'),
+    (req: AuthenticatedRequest, res: Response) => {
+      const result = db.acknowledgeSecurityAlert(
+        req.params.id,
+        req.user!,
+        typeof req.body?.note === 'string' ? req.body.note : undefined
+      );
+      if (!result.success) {
+        return res.status(result.error?.includes('not found') ? 404 : 400).json(result);
+      }
+      res.json({ ...result, revision: db.getRevision() });
+    }
+  );
+
+  app.post(
+    '/api/security/alerts/:id/assign',
+    requireAuth,
+    requireRole('admin'),
+    (req: AuthenticatedRequest, res: Response) => {
+      const assigneeId = String(req.body?.assigneeId || req.body?.workerId || req.user!.id);
+      const assigneeName = String(req.body?.assigneeName || req.user!.name);
+      const result = db.assignSecurityAlert(
+        req.params.id,
+        { id: assigneeId, name: assigneeName },
+        req.user!
+      );
+      if (!result.success) {
+        return res.status(result.error?.includes('not found') ? 404 : 400).json(result);
+      }
+      res.json({ ...result, revision: db.getRevision() });
+    }
+  );
+
+  app.post(
+    '/api/security/alerts/:id/notes',
+    requireAuth,
+    requireRole('admin'),
+    (req: AuthenticatedRequest, res: Response) => {
+      const result = db.addSecurityInvestigationNote(
+        req.params.id,
+        String(req.body?.note || ''),
+        req.user!
+      );
+      if (!result.success) {
+        return res.status(result.error?.includes('not found') ? 404 : 400).json(result);
+      }
+      res.json({ ...result, revision: db.getRevision() });
+    }
+  );
+
+  app.post(
+    '/api/security/alerts/:id/resolve',
+    requireAuth,
+    requireRole('admin'),
+    (req: AuthenticatedRequest, res: Response) => {
+      const result = db.resolveSecurityAlert(
+        req.params.id,
+        req.user!,
+        typeof req.body?.resolutionNote === 'string' ? req.body.resolutionNote : undefined,
+        Boolean(req.body?.clearInspectionFlag)
+      );
+      if (!result.success) {
+        return res.status(result.error?.includes('not found') ? 404 : 400).json(result);
+      }
+      res.json({ ...result, revision: db.getRevision() });
+    }
+  );
+
+  app.post(
+    '/api/security/simulate',
+    requireAuth,
+    requireRole('admin'),
+    (req: AuthenticatedRequest, res: Response) => {
+      const result = db.simulateSecurityEvent({
+        machineId: String(req.body?.machineId || ''),
+        threatType: req.body?.threatType,
+        adminUser: req.user!,
+        customNotes: typeof req.body?.customNotes === 'string' ? req.body.customNotes : undefined,
+      });
+      if (!result.success) {
+        return res.status(400).json(result);
+      }
+      res.status(201).json({ ...result, revision: db.getRevision() });
+    }
+  );
 
   // ================= ADMIN DEMO RESET =================
   app.post('/api/system/reset', requireAuth, requireRole('admin'), (_req: AuthenticatedRequest, res: Response) => {

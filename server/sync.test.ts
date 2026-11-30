@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -908,6 +909,200 @@ async function runAllTests() {
     sseB4.close();
     console.log('✅ Test 11 Passed: Leaderboard scoring formula, Residents A/B/C, tie-breaking, rule versioning & SSE sync verified');
 
+    // =====================================================================
+    // TEST 12: Machine Security, Tamper Detection & Unauthorized Access Alerts
+    // =====================================================================
+    const sseAdminSec = listenSse(srv.baseUrl, adminToken);
+    await sseAdminSec.waitForEvent('connected');
+
+    // (1) Enclosure tamper simulation ([SIMULATED TEST])
+    const simEncRes = await apiJson(srv.baseUrl, '/api/security/simulate', {
+      method: 'POST',
+      token: adminToken,
+      body: { machineId: 'K-BLR-01', threatType: 'enclosure_tamper', customNotes: 'Security drill #1' },
+    });
+    assert.equal(simEncRes.status, 201);
+    assert.equal(simEncRes.body.alert.isSimulated, true);
+    assert.equal(simEncRes.body.alert.source, 'simulated_test');
+    assert.ok(simEncRes.body.alert.title.startsWith('[SIMULATED TEST]'));
+    assert.equal(simEncRes.body.alert.severity, 'critical');
+    assert.equal(simEncRes.body.alert.machineId, 'K-BLR-01');
+    assert.ok(simEncRes.body.alert.machineLocation);
+    assert.ok(simEncRes.body.alert.detectedAt);
+    assert.equal(simEncRes.body.machine.remoteControlsRestricted, true);
+
+    // Real-time SSE notification & Admin Notification Center delivery (Scenario 6 & 7)
+    const secEvt = await sseAdminSec.waitForEvent('security_alert_created');
+    assert.equal(secEvt.recordId, simEncRes.body.alert.id);
+    const adminNotifs = await apiJson(srv.baseUrl, '/api/notifications', { token: adminToken });
+    assert.ok(adminNotifs.body.notifications.some((n: any) => n.linkId === simEncRes.body.alert.id));
+
+    // Safe protection guard: remote kiosk PATCH is blocked (409) and logs restricted_control_attempt
+    const restrictedPatch = await apiJson(srv.baseUrl, '/api/kiosks/K-BLR-01', {
+      method: 'PATCH',
+      token: adminToken,
+      body: { bagStockChange: 5 },
+    });
+    assert.equal(restrictedPatch.status, 409);
+    assert.equal(restrictedPatch.body.code, 'MACHINE_CONTROL_RESTRICTED');
+
+    // (2) Abnormal vibration simulation & (3) Power disconnect simulation
+    const simVibRes = await apiJson(srv.baseUrl, '/api/security/simulate', {
+      method: 'POST',
+      token: adminToken,
+      body: { machineId: 'K-BLR-02', threatType: 'abnormal_vibration' },
+    });
+    assert.equal(simVibRes.status, 201);
+    assert.equal(simVibRes.body.alert.severity, 'warning');
+    assert.equal(simVibRes.body.alert.isSimulated, true);
+
+    const simPwrRes = await apiJson(srv.baseUrl, '/api/security/simulate', {
+      method: 'POST',
+      token: adminToken,
+      body: { machineId: 'K-BLR-02', threatType: 'power_disconnect' },
+    });
+    assert.equal(simPwrRes.status, 201);
+    assert.equal(simPwrRes.body.alert.severity, 'critical');
+
+    // (4) Real repeated failed login attempts -> creates backend_security failed_auth_burst alert
+    for (let i = 0; i < 3; i++) {
+      const failLogin = await apiJson(srv.baseUrl, '/api/auth/login', {
+        method: 'POST',
+        body: { username: 'user', password: `wrong-pass-${i}` },
+      });
+      assert.equal(failLogin.status, 401);
+    }
+    // Reset rate limit counter cleanly by logging in legitimately once
+    const recoverLogin = await apiJson(srv.baseUrl, '/api/auth/login', {
+      method: 'POST',
+      body: { username: 'user', password: 'password' },
+    });
+    assert.equal(recoverLogin.status, 200);
+
+    // (5) Real unauthorized machine connection attempt (invalid device secret -> 401 + critical alert)
+    const badTelemetry = await apiJson(srv.baseUrl, '/api/machines/K-BLR-02/telemetry', {
+      method: 'POST',
+      headers: { 'x-ecoloop-device-secret': 'invalid-secret-attempt' },
+      body: { enclosureOpen: true },
+    });
+    assert.equal(badTelemetry.status, 401);
+    assert.equal(badTelemetry.body.code, 'UNAUTHORIZED_DEVICE');
+
+    // (9) Unauthorized resident/worker rejection on Security API (403) + bootstrap isolation
+    const residentSecDeny = await apiJson(srv.baseUrl, '/api/security/overview', { token: devBToken });
+    assert.equal(residentSecDeny.status, 403);
+    const workerSecDeny = await apiJson(srv.baseUrl, '/api/security/simulate', {
+      method: 'POST',
+      token: workerToken,
+      body: { machineId: 'K-BLR-01', threatType: 'enclosure_tamper' },
+    });
+    assert.equal(workerSecDeny.status, 403);
+    const residentBootSec = await apiJson(srv.baseUrl, '/api/bootstrap', { token: devBToken });
+    assert.deepEqual(residentBootSec.body.data.securityAlerts, []);
+
+    // Verify real backend & network alerts exist with exact machine metadata & non-simulated flags
+    const secOverview = await apiJson(srv.baseUrl, '/api/security/overview', { token: adminToken });
+    assert.equal(secOverview.status, 200);
+    const allAlerts: any[] = secOverview.body.alerts;
+    assert.ok(allAlerts.some((a) => a.threatType === 'failed_auth_burst' && a.isSimulated === false));
+    assert.ok(allAlerts.some((a) => a.threatType === 'unauthorized_device_connection' && a.machineId === 'K-BLR-02' && a.isSimulated === false));
+    assert.ok(allAlerts.some((a) => a.threatType === 'unauthorized_access' && a.severity === 'critical' && a.isSimulated === false));
+
+    // (8) Incident acknowledgement -> assignment -> investigation note -> resolution -> inspection clearance
+    const ackRes = await apiJson(srv.baseUrl, `/api/security/alerts/${simEncRes.body.alert.id}/acknowledge`, {
+      method: 'POST',
+      token: adminToken,
+      body: { note: 'Checking enclosure seal on K-BLR-01' },
+    });
+    assert.equal(ackRes.status, 200);
+    assert.equal(ackRes.body.alert.status, 'acknowledged');
+
+    const assignSecRes = await apiJson(srv.baseUrl, `/api/security/alerts/${simEncRes.body.alert.id}/assign`, {
+      method: 'POST',
+      token: adminToken,
+      body: { assigneeId: 'WRK-101', assigneeName: 'Ramesh Kumar' },
+    });
+    assert.equal(assignSecRes.status, 200);
+    assert.equal(assignSecRes.body.alert.status, 'investigating');
+
+    const noteSecRes = await apiJson(srv.baseUrl, `/api/security/alerts/${simEncRes.body.alert.id}/notes`, {
+      method: 'POST',
+      token: adminToken,
+      body: { note: 'Physical door latch confirmed intact during site check.' },
+    });
+    assert.equal(noteSecRes.status, 200);
+    assert.ok(noteSecRes.body.alert.investigationNotes.length >= 3);
+
+    const resolveSecRes = await apiJson(srv.baseUrl, `/api/security/alerts/${simEncRes.body.alert.id}/resolve`, {
+      method: 'POST',
+      token: adminToken,
+      body: { resolutionNote: 'Completed drill & verified hardware latch', clearInspectionFlag: true },
+    });
+    assert.equal(resolveSecRes.status, 200);
+    assert.equal(resolveSecRes.body.alert.status, 'resolved');
+
+    // Note: restrictedPatch also generated an active critical alert on K-BLR-01; resolve open critical alerts before clearing lock
+    const openCritK1 = secOverview.body.alerts
+      .filter((a: any) => a.machineId === 'K-BLR-01' && a.id !== simEncRes.body.alert.id && a.severity === 'critical');
+    for (const a of openCritK1) {
+      await apiJson(srv.baseUrl, `/api/security/alerts/${a.id}/resolve`, {
+        method: 'POST',
+        token: adminToken,
+        body: { resolutionNote: 'Resolved follow-up test lock alert', clearInspectionFlag: true },
+      });
+    }
+    const clearLockRes = await apiJson(srv.baseUrl, '/api/security/machines/K-BLR-01/clear-inspection', {
+      method: 'POST',
+      token: adminToken,
+      body: { notes: 'Clear inspection after test' },
+    });
+    assert.equal(clearLockRes.status, 200);
+    assert.equal(clearLockRes.body.machine.remoteControlsRestricted, false);
+
+    // (10) Disconnected / unavailable hardware sensor reporting vs authenticated attached sensor + offline state
+    const provRes = await apiJson(srv.baseUrl, '/api/security/machines/K-BLR-03/provisioning', {
+      token: adminToken,
+    });
+    assert.equal(provRes.status, 200);
+    const deviceSecretK3: string = provRes.body.provisioning.deviceSecret;
+
+    // Claiming enclosureOpen without attached door sensor MUST return 400 SENSOR_UNAVAILABLE (no fake sensor telemetry)
+    const unattachedTelemetry = await apiJson(srv.baseUrl, '/api/machines/K-BLR-03/telemetry', {
+      method: 'POST',
+      headers: { 'x-ecoloop-device-secret': deviceSecretK3 },
+      body: { enclosureOpen: true },
+    });
+    assert.equal(unattachedTelemetry.status, 400);
+    assert.equal(unattachedTelemetry.body.code, 'SENSOR_UNAVAILABLE');
+
+    // With valid HMAC-SHA256 signature & attached sensor capability, real hardware_sensor alert IS created
+    const hwPayload = { sensorCapabilities: { enclosureDoorSensor: true }, enclosureOpen: true };
+    const hmacSig = crypto
+      .createHmac('sha256', deviceSecretK3)
+      .update(JSON.stringify(hwPayload))
+      .digest('hex');
+    const attachedTelemetry = await apiJson(srv.baseUrl, '/api/machines/K-BLR-03/telemetry', {
+      method: 'POST',
+      headers: { 'x-ecoloop-device-signature': `sha256=${hmacSig}` },
+      body: hwPayload,
+    });
+    assert.equal(attachedTelemetry.status, 200);
+    assert.equal(attachedTelemetry.body.triggeredAlerts.length, 1);
+    assert.equal(attachedTelemetry.body.triggeredAlerts[0].source, 'hardware_sensor');
+    assert.equal(attachedTelemetry.body.triggeredAlerts[0].isSimulated, false);
+
+    // Offline connectivity transition clearly reports offline state
+    const offlineRes = await apiJson(srv.baseUrl, '/api/kiosks/K-BLR-04', {
+      method: 'PATCH',
+      token: adminToken,
+      body: { online: false },
+    });
+    assert.equal(offlineRes.status, 200);
+    assert.equal(offlineRes.body.kiosk.securityStatus, 'offline');
+
+    sseAdminSec.close();
+    console.log('✅ Test 12 Passed: All 10 Machine Security, Tamper Detection, Telemetry Auth & RBAC Scenarios Verified');
+
     // 3. Logout on Device A does NOT log out Device B!
     await apiJson(srv.baseUrl, '/api/auth/logout', { method: 'POST', token: devAToken });
     const devAAfterLogout = await apiJson(srv.baseUrl, '/api/auth/me', { token: devAToken });
@@ -916,7 +1111,7 @@ async function runAllTests() {
     assert.equal(devBAfterALogout.status, 200);
 
     console.log('✅ Test 9 Passed: Complaints lifecycle, DB ledger immutability triggers, and per-device logout verified\n');
-    console.log('🎉 ALL 11 MANDATORY MULTI-DEVICE, SECURITY, RECYCLING & LEADERBOARD TESTS PASSED!');
+    console.log('🎉 ALL 12 MANDATORY MULTI-DEVICE, SECURITY, RECYCLING, LEADERBOARD & MACHINE TAMPER TESTS PASSED!');
   } finally {
     await srv.close();
     fs.rmSync(tmpDir, { recursive: true, force: true });

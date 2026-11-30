@@ -22,6 +22,10 @@ import {
   INITIAL_WORKERS,
 } from '../src/data/seeds.js';
 import { DEFAULT_SCORING_CONFIG } from '../src/utils/leaderboardScoring.js';
+import {
+  DEFAULT_SECURITY_CONFIG,
+  enrichKioskSecurityDefaults,
+} from '../src/utils/machineSecurity.js';
 import { DEFAULT_REWARD_CONFIG } from '../src/utils/recyclingPerformance.js';
 import type {
   AppNotification,
@@ -41,6 +45,9 @@ import type {
   ResidentProfile,
   RewardRedemption,
   ScoringConfig,
+  SecurityAlertRecord,
+  SecurityAuditLogEntry,
+  SecurityMonitorConfig,
   UserRole,
   WalletTransactionRecord,
   WorkerProfile,
@@ -106,6 +113,9 @@ export interface DatabaseState {
   unlockedMilestonesByResident: Record<string, number[]>;
   scoringConfig: ScoringConfig;
   pointsTransactions: PointsTransactionRecord[];
+  securityAlerts: SecurityAlertRecord[];
+  securityAuditLogs: SecurityAuditLogEntry[];
+  securityConfig: SecurityMonitorConfig;
 }
 
 export interface StorageDriver {
@@ -269,7 +279,9 @@ function buildSeedState(useLegacyJson = true): DatabaseState {
     walletTransactions,
     complaints: structuredClone(legacy?.complaints?.length ? legacy.complaints : INITIAL_COMPLAINTS),
     pickups: structuredClone(legacy?.pickups?.length ? legacy.pickups : WORKER_INITIAL_PICKUPS),
-    kiosks: structuredClone(legacy?.kiosks?.length ? legacy.kiosks : ADMIN_KIOSKS),
+    kiosks: structuredClone(legacy?.kiosks?.length ? legacy.kiosks : ADMIN_KIOSKS).map(
+      (k: KioskRecord) => enrichKioskSecurityDefaults(k, now)
+    ),
     flaggedBags: structuredClone(legacy?.flaggedBags?.length ? legacy.flaggedBags : ADMIN_FLAGGED_BAGS),
     notifications: structuredClone(
       legacy?.notifications?.length ? legacy.notifications : INITIAL_NOTIFICATIONS
@@ -292,6 +304,9 @@ function buildSeedState(useLegacyJson = true): DatabaseState {
     },
     scoringConfig: structuredClone(DEFAULT_SCORING_CONFIG),
     pointsTransactions: structuredClone(INITIAL_POINTS_TRANSACTIONS),
+    securityAlerts: [],
+    securityAuditLogs: [],
+    securityConfig: structuredClone(DEFAULT_SECURITY_CONFIG),
   };
 }
 
@@ -450,7 +465,9 @@ class SqliteStorageDriver implements StorageDriver {
       walletTransactions,
       complaints: kv.get('complaints') || [],
       pickups: kv.get('pickups') || [],
-      kiosks: kv.get('kiosks') || [],
+      kiosks: (kv.get('kiosks') || []).map((k: KioskRecord) =>
+        enrichKioskSecurityDefaults(k, new Date().toISOString())
+      ),
       flaggedBags: kv.get('flaggedBags') || [],
       notifications: kv.get('notifications') || [],
       pointsConfig: kv.get('pointsConfig') || [],
@@ -464,6 +481,9 @@ class SqliteStorageDriver implements StorageDriver {
       scoringConfig: kv.get('scoringConfig') ?? structuredClone(DEFAULT_SCORING_CONFIG),
       pointsTransactions:
         kv.get('pointsTransactions') ?? structuredClone(INITIAL_POINTS_TRANSACTIONS),
+      securityAlerts: kv.get('securityAlerts') ?? [],
+      securityAuditLogs: kv.get('securityAuditLogs') ?? [],
+      securityConfig: kv.get('securityConfig') ?? structuredClone(DEFAULT_SECURITY_CONFIG),
     };
   }
 
@@ -493,6 +513,9 @@ class SqliteStorageDriver implements StorageDriver {
       'unlockedMilestonesByResident',
       'scoringConfig',
       'pointsTransactions',
+      'securityAlerts',
+      'securityAuditLogs',
+      'securityConfig',
     ];
     for (const k of kvKeys) {
       upsertKv.run(k, JSON.stringify(state[k]));
@@ -635,8 +658,14 @@ class JsonTransactionalDriver implements StorageDriver {
             rewardConfig: parsed.rewardConfig ?? structuredClone(DEFAULT_REWARD_CONFIG),
             unlockedMilestonesByResident: parsed.unlockedMilestonesByResident ?? { 'RES-1042': [3] },
             scoringConfig: parsed.scoringConfig ?? structuredClone(DEFAULT_SCORING_CONFIG),
+            kiosks: (parsed.kiosks || []).map((k: KioskRecord) =>
+              enrichKioskSecurityDefaults(k, new Date().toISOString())
+            ),
             pointsTransactions:
               parsed.pointsTransactions ?? structuredClone(INITIAL_POINTS_TRANSACTIONS),
+            securityAlerts: parsed.securityAlerts ?? [],
+            securityAuditLogs: parsed.securityAuditLogs ?? [],
+            securityConfig: parsed.securityConfig ?? structuredClone(DEFAULT_SECURITY_CONFIG),
           } as DatabaseState;
         }
       }

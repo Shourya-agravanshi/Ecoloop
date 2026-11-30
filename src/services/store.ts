@@ -23,6 +23,10 @@ import type {
   ResidentProfile,
   RewardRedemption,
   ScoringConfig,
+  SecurityAlertRecord,
+  SecurityAuditLogEntry,
+  SecurityMonitorConfig,
+  SecurityThreatCategory,
   SyncEventPayload,
   SyncStateInfo,
   UserRole,
@@ -35,6 +39,7 @@ import {
   DEFAULT_SCORING_CONFIG,
 } from '../utils/leaderboardScoring';
 import { DEFAULT_REWARD_CONFIG } from '../utils/recyclingPerformance';
+import { DEFAULT_SECURITY_CONFIG } from '../utils/machineSecurity';
 import { authService } from './auth';
 
 export type { SyncStateInfo };
@@ -67,6 +72,9 @@ class AppStore {
   private scoringConfig: ScoringConfig = DEFAULT_SCORING_CONFIG;
   private pointsTransactions: PointsTransactionRecord[] = [];
   private leaderboards: PeriodLeaderboards = { weekly: [], monthly: [], annual: [], all_time: [] };
+  private securityAlerts: SecurityAlertRecord[] = [];
+  private securityAuditLogs: SecurityAuditLogEntry[] = [];
+  private securityConfig: SecurityMonitorConfig = DEFAULT_SECURITY_CONFIG;
 
   private listeners: (() => void)[] = [];
   private eventListeners: ((evt: SyncEventPayload) => void)[] = [];
@@ -121,6 +129,9 @@ class AppStore {
     this.scoringConfig = DEFAULT_SCORING_CONFIG;
     this.pointsTransactions = [];
     this.leaderboards = { weekly: [], monthly: [], annual: [], all_time: [] };
+    this.securityAlerts = [];
+    this.securityAuditLogs = [];
+    this.securityConfig = DEFAULT_SECURITY_CONFIG;
     this.revision = 0;
     this.lastSyncAt = null;
     this.notify();
@@ -383,6 +394,9 @@ class AppStore {
           if (d.leaderboards && typeof d.leaderboards === 'object') {
             this.leaderboards = d.leaderboards;
           }
+          if (Array.isArray(d.securityAlerts)) this.securityAlerts = d.securityAlerts;
+          if (Array.isArray(d.securityAuditLogs)) this.securityAuditLogs = d.securityAuditLogs;
+          if (d.securityConfig) this.securityConfig = d.securityConfig;
 
           this.notify();
           return true;
@@ -552,6 +566,18 @@ class AppStore {
       ? this.pointsTransactions.filter((t) => t.residentId === residentId)
       : [...this.pointsTransactions];
     return [...list].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }
+
+  public getSecurityAlerts(): SecurityAlertRecord[] {
+    return [...this.securityAlerts].sort((a, b) => b.detectedAt.localeCompare(a.detectedAt));
+  }
+
+  public getSecurityAuditLogs(): SecurityAuditLogEntry[] {
+    return [...this.securityAuditLogs].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }
+
+  public getSecurityConfig(): SecurityMonitorConfig {
+    return this.securityConfig;
   }
 
   public getLeaderboard(period: LeaderboardPeriod, currentResidentId?: string): LeaderboardEntry[] {
@@ -1113,6 +1139,150 @@ class AppStore {
     await this.syncWithBackend(true);
     this.notifyCrossTab('DATA_MUTATED');
     return { success: true, adjustedCount: res.data.adjustedCount };
+  }
+
+  // ================= MACHINE SECURITY & TAMPER MONITORING (ADMIN ONLY) =================
+
+  public async updateSecurityConfig(
+    updates: Partial<SecurityMonitorConfig>
+  ): Promise<{ success: boolean; config?: SecurityMonitorConfig; error?: string }> {
+    const res = await this.apiRequest<{
+      success: boolean;
+      config?: SecurityMonitorConfig;
+      error?: string;
+    }>('/api/security/config', 'PATCH', updates);
+    if (!res.ok || !res.data?.success) {
+      return { success: false, error: res.error || res.data?.error || 'Failed to update security settings.' };
+    }
+    await this.syncWithBackend(true);
+    this.notifyCrossTab('DATA_MUTATED');
+    return { success: true, config: res.data.config };
+  }
+
+  public async acknowledgeSecurityAlert(
+    alertId: string,
+    note?: string
+  ): Promise<{ success: boolean; alert?: SecurityAlertRecord; error?: string }> {
+    const res = await this.apiRequest<{
+      success: boolean;
+      alert?: SecurityAlertRecord;
+      error?: string;
+    }>(`/api/security/alerts/${encodeURIComponent(alertId)}/acknowledge`, 'POST', { note });
+    if (!res.ok || !res.data?.success) {
+      return { success: false, error: res.error || res.data?.error || 'Failed to acknowledge alert.' };
+    }
+    await this.syncWithBackend(true);
+    this.notifyCrossTab('DATA_MUTATED');
+    return { success: true, alert: res.data.alert };
+  }
+
+  public async assignSecurityAlert(
+    alertId: string,
+    assigneeId: string,
+    assigneeName: string
+  ): Promise<{ success: boolean; alert?: SecurityAlertRecord; error?: string }> {
+    const res = await this.apiRequest<{
+      success: boolean;
+      alert?: SecurityAlertRecord;
+      error?: string;
+    }>(`/api/security/alerts/${encodeURIComponent(alertId)}/assign`, 'POST', {
+      assigneeId,
+      assigneeName,
+    });
+    if (!res.ok || !res.data?.success) {
+      return { success: false, error: res.error || res.data?.error || 'Failed to assign alert.' };
+    }
+    await this.syncWithBackend(true);
+    this.notifyCrossTab('DATA_MUTATED');
+    return { success: true, alert: res.data.alert };
+  }
+
+  public async addSecurityInvestigationNote(
+    alertId: string,
+    note: string
+  ): Promise<{ success: boolean; alert?: SecurityAlertRecord; error?: string }> {
+    const res = await this.apiRequest<{
+      success: boolean;
+      alert?: SecurityAlertRecord;
+      error?: string;
+    }>(`/api/security/alerts/${encodeURIComponent(alertId)}/notes`, 'POST', { note });
+    if (!res.ok || !res.data?.success) {
+      return { success: false, error: res.error || res.data?.error || 'Failed to add note.' };
+    }
+    await this.syncWithBackend(true);
+    this.notifyCrossTab('DATA_MUTATED');
+    return { success: true, alert: res.data.alert };
+  }
+
+  public async resolveSecurityAlert(
+    alertId: string,
+    resolutionNote?: string,
+    clearInspectionFlag = false
+  ): Promise<{ success: boolean; alert?: SecurityAlertRecord; error?: string }> {
+    const res = await this.apiRequest<{
+      success: boolean;
+      alert?: SecurityAlertRecord;
+      error?: string;
+    }>(`/api/security/alerts/${encodeURIComponent(alertId)}/resolve`, 'POST', {
+      resolutionNote,
+      clearInspectionFlag,
+    });
+    if (!res.ok || !res.data?.success) {
+      return { success: false, error: res.error || res.data?.error || 'Failed to resolve alert.' };
+    }
+    await this.syncWithBackend(true);
+    this.notifyCrossTab('DATA_MUTATED');
+    return { success: true, alert: res.data.alert };
+  }
+
+  public async clearMachineInspection(
+    machineId: string,
+    notes?: string
+  ): Promise<{ success: boolean; error?: string }> {
+    const res = await this.apiRequest<{ success: boolean; error?: string }>(
+      `/api/security/machines/${encodeURIComponent(machineId)}/clear-inspection`,
+      'POST',
+      { notes }
+    );
+    if (!res.ok || !res.data?.success) {
+      return { success: false, error: res.error || res.data?.error || 'Failed to clear machine inspection lock.' };
+    }
+    await this.syncWithBackend(true);
+    this.notifyCrossTab('DATA_MUTATED');
+    return { success: true };
+  }
+
+  public async simulateSecurityEvent(
+    machineId: string,
+    threatType: SecurityThreatCategory,
+    customNotes?: string
+  ): Promise<{ success: boolean; alert?: SecurityAlertRecord; error?: string }> {
+    const res = await this.apiRequest<{
+      success: boolean;
+      alert?: SecurityAlertRecord;
+      error?: string;
+    }>('/api/security/simulate', 'POST', { machineId, threatType, customNotes });
+    if (!res.ok || !res.data?.success) {
+      return { success: false, error: res.error || res.data?.error || 'Failed to run simulation.' };
+    }
+    await this.syncWithBackend(true);
+    this.notifyCrossTab('DATA_MUTATED');
+    return { success: true, alert: res.data.alert };
+  }
+
+  public async getMachineProvisioningInfo(machineId: string): Promise<{
+    success: boolean;
+    provisioning?: any;
+    error?: string;
+  }> {
+    const res = await this.apiRequest<{ success: boolean; provisioning?: any; error?: string }>(
+      `/api/security/machines/${encodeURIComponent(machineId)}/provisioning`,
+      'GET'
+    );
+    if (!res.ok || !res.data?.success) {
+      return { success: false, error: res.error || res.data?.error || 'Failed to load machine credentials.' };
+    }
+    return { success: true, provisioning: res.data.provisioning };
   }
 
   public async resetToDefaults(): Promise<{ success: boolean; error?: string }> {

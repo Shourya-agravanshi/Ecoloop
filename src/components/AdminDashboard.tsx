@@ -23,6 +23,7 @@ import {
   RefreshCw,
   Search,
   Settings,
+  ShieldAlert,
   ShieldCheck,
   Trash2,
   Trophy,
@@ -85,6 +86,9 @@ import type {
   ResidentProfile,
   RewardRedemption,
   ScoringConfig,
+  SecurityAlertRecord,
+  SecurityAuditLogEntry,
+  SecurityMonitorConfig,
   WalletTransactionRecord,
   WithdrawalStatus,
   WorkerProfile,
@@ -92,12 +96,51 @@ import type {
 } from '../types';
 import { AdminRecyclingPerformanceTab } from './AdminRecyclingPerformanceTab';
 import { AdminScoringManagement } from './AdminScoringManagement';
+import { AdminSecurityDashboard } from './AdminSecurityDashboard';
+
+type AdminSubTab =
+  | 'overview'
+  | 'payouts'
+  | 'complaints'
+  | 'residents'
+  | 'workers'
+  | 'gamification'
+  | 'performance'
+  | 'security'
+  | 'settings';
 
 interface AdminDashboardProps {
   language: Language;
   darkMode: boolean;
-  activeSubTab?: 'overview' | 'payouts' | 'complaints' | 'residents' | 'workers' | 'gamification' | 'performance' | 'settings';
-  onSubTabChange?: (tab: 'overview' | 'payouts' | 'complaints' | 'residents' | 'workers' | 'gamification' | 'performance' | 'settings') => void;
+  activeSubTab?: AdminSubTab;
+  onSubTabChange?: (tab: AdminSubTab) => void;
+}
+
+function playCriticalSecurityChime(): void {
+  try {
+    const AudioCtx =
+      typeof window !== 'undefined'
+        ? (window.AudioContext || (window as any).webkitAudioContext)
+        : null;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const playTone = (freq: number, startOffset: number, duration: number) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, ctx.currentTime + startOffset);
+      gain.gain.setValueAtTime(0.08, ctx.currentTime + startOffset);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + startOffset + duration);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(ctx.currentTime + startOffset);
+      osc.stop(ctx.currentTime + startOffset + duration);
+    };
+    playTone(880, 0, 0.16);
+    playTone(660, 0.18, 0.22);
+  } catch {
+    // Ignore autoplay restriction or unsupported browser audio errors
+  }
 }
 
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({
@@ -107,14 +150,24 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   onSubTabChange,
 }) => {
   const t = TRANSLATIONS[language];
-  const [internalTab, setInternalTab] = useState<'overview' | 'payouts' | 'complaints' | 'residents' | 'workers' | 'gamification' | 'performance' | 'settings'>('overview');
-  const validTabs = ['overview', 'payouts', 'complaints', 'residents', 'workers', 'gamification', 'performance', 'settings'] as const;
+  const [internalTab, setInternalTab] = useState<AdminSubTab>('overview');
+  const validTabs = [
+    'overview',
+    'payouts',
+    'complaints',
+    'residents',
+    'workers',
+    'gamification',
+    'performance',
+    'security',
+    'settings',
+  ] as const;
   const activeTab =
     externalSubTab && (validTabs as readonly string[]).includes(externalSubTab)
       ? externalSubTab
       : internalTab;
 
-  const setActiveTab = (tab: 'overview' | 'payouts' | 'complaints' | 'residents' | 'workers' | 'gamification' | 'performance' | 'settings') => {
+  const setActiveTab = (tab: AdminSubTab) => {
     setInternalTab(tab);
     if (onSubTabChange) onSubTabChange(tab);
   };
@@ -135,6 +188,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [pointsTransactions, setPointsTransactions] = useState<PointsTransactionRecord[]>(
     () => store.getPointsTransactions()
   );
+  const [securityAlerts, setSecurityAlerts] = useState<SecurityAlertRecord[]>(
+    () => store.getSecurityAlerts()
+  );
+  const [securityAuditLogs, setSecurityAuditLogs] = useState<SecurityAuditLogEntry[]>(
+    () => store.getSecurityAuditLogs()
+  );
+  const [securityConfig, setSecurityConfig] = useState<SecurityMonitorConfig>(
+    () => store.getSecurityConfig()
+  );
+  const [liveSecurityBanner, setLiveSecurityBanner] = useState<SecurityAlertRecord | null>(null);
 
   // Admin Payout Review / Adjustment State
   const [payoutStatusFilter, setPayoutStatusFilter] = useState<'all' | WithdrawalStatus>('all');
@@ -361,11 +424,29 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       setRewardConfig(store.getRewardConfig());
       setScoringConfig(store.getScoringConfig());
       setPointsTransactions(store.getPointsTransactions());
+      setSecurityAlerts(store.getSecurityAlerts());
+      setSecurityAuditLogs(store.getSecurityAuditLogs());
+      setSecurityConfig(store.getSecurityConfig());
     };
     syncLocal();
     store.syncWithBackend();
     const unsubscribe = store.subscribe(syncLocal);
-    return unsubscribe;
+    const unsubscribeEvents = store.subscribeEvents((evt) => {
+      if (evt.eventType === 'security_alert_created') {
+        const latest = store.getSecurityAlerts()[0];
+        if (latest) {
+          setLiveSecurityBanner(latest);
+          if (latest.severity === 'critical' && store.getSecurityConfig().enableAudioAlerts) {
+            playCriticalSecurityChime();
+          }
+          showToast(latest.title);
+        }
+      }
+    });
+    return () => {
+      unsubscribe();
+      unsubscribeEvents();
+    };
   }, [adminLeaderboardPeriod]);
 
   // Summary Metrics
@@ -614,6 +695,47 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         <div className="fixed bottom-6 right-6 z-50 flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-3 text-sm font-semibold text-white shadow-2xl transition-all dark:bg-white dark:text-slate-900">
           <CheckCircle2 className="h-4 w-4 text-emerald-400 dark:text-emerald-600" />
           <span>{feedbackToast}</span>
+        </div>
+      )}
+
+      {/* Live Real-Time SSE Security Alert Banner */}
+      {liveSecurityBanner && (
+        <div
+          className={`flex flex-col gap-3 rounded-2xl border p-4 shadow-md sm:flex-row sm:items-center sm:justify-between ${
+            liveSecurityBanner.severity === 'critical'
+              ? 'border-rose-300 bg-rose-50 text-rose-900 dark:border-rose-800 dark:bg-rose-950/70 dark:text-rose-100'
+              : 'border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950/70 dark:text-amber-100'
+          }`}
+        >
+          <div className="flex items-start gap-3">
+            <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0" />
+            <div className="text-xs">
+              <div className="font-extrabold">{liveSecurityBanner.title}</div>
+              <div className="mt-0.5 opacity-90">
+                {liveSecurityBanner.machineId} · {liveSecurityBanner.machineLocation} · {liveSecurityBanner.description}
+              </div>
+            </div>
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('security');
+                setLiveSecurityBanner(null);
+              }}
+              className="rounded-xl bg-slate-900 px-3 py-1.5 text-xs font-bold text-white hover:bg-slate-800 dark:bg-white dark:text-slate-900"
+            >
+              Inspect Now
+            </button>
+            <button
+              type="button"
+              onClick={() => setLiveSecurityBanner(null)}
+              className="rounded-lg p-1 opacity-70 hover:opacity-100"
+              aria-label="Dismiss security banner"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
         </div>
       )}
 
@@ -872,6 +994,24 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           >
             <Award className="h-4 w-4 text-emerald-600" />
             <span>Recycling Performance</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('security')}
+            className={`flex items-center gap-2 border-b-2 pb-3 transition-colors whitespace-nowrap ${
+              activeTab === 'security'
+                ? 'border-rose-600 text-rose-700 dark:border-rose-400 dark:text-rose-300'
+                : 'border-transparent text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
+            }`}
+          >
+            <ShieldAlert className="h-4 w-4 text-rose-600 dark:text-rose-400" />
+            <span>Machine Security &amp; Alerts</span>
+            {securityAlerts.filter((a) => a.status !== 'resolved').length > 0 && (
+              <span className="rounded-full bg-rose-600 px-2 py-0.5 font-mono text-[10px] font-extrabold text-white">
+                {securityAlerts.filter((a) => a.status !== 'resolved').length}
+              </span>
+            )}
           </button>
 
           <button
@@ -2567,6 +2707,33 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           onShowToast={showToast}
           onSaveRewardConfig={(updates) => store.updateRewardConfig(updates)}
           onAuditBag={(bagId, params) => store.verifyRecyclingBag(bagId, params)}
+        />
+      )}
+
+      {/* ===================== TAB: MACHINE SECURITY, TAMPER DETECTION & ALERTS ===================== */}
+      {activeTab === 'security' && (
+        <AdminSecurityDashboard
+          kiosks={kiosks}
+          workers={workers}
+          alerts={securityAlerts}
+          auditLogs={securityAuditLogs}
+          config={securityConfig}
+          onShowToast={showToast}
+          onUpdateConfig={(updates) => store.updateSecurityConfig(updates)}
+          onAcknowledgeAlert={(alertId, note) => store.acknowledgeSecurityAlert(alertId, note)}
+          onAssignAlert={(alertId, assigneeId, assigneeName) =>
+            store.assignSecurityAlert(alertId, assigneeId, assigneeName)
+          }
+          onAddNote={(alertId, note) => store.addSecurityInvestigationNote(alertId, note)}
+          onResolveAlert={(alertId, resolutionNote, clearInspectionFlag) =>
+            store.resolveSecurityAlert(alertId, resolutionNote, clearInspectionFlag)
+          }
+          onClearInspection={(machineId, notes) => store.clearMachineInspection(machineId, notes)}
+          onSimulateEvent={(machineId, threatType, customNotes) =>
+            store.simulateSecurityEvent(machineId, threatType, customNotes)
+          }
+          onGetProvisioning={(machineId) => store.getMachineProvisioningInfo(machineId)}
+          onPlayCriticalTestChime={playCriticalSecurityChime}
         />
       )}
 

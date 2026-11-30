@@ -11,6 +11,8 @@ import type {
   KioskRecord,
   LeaderboardEntry,
   LeaderboardPeriod,
+  MachineSecurityStatus,
+  MachineSensorCapabilities,
   PayoutRecord,
   PeriodLeaderboards,
   PickupTask,
@@ -24,6 +26,12 @@ import type {
   ResidentProfile,
   RewardRedemption,
   ScoringConfig,
+  SecurityAlertRecord,
+  SecurityAuditLogEntry,
+  SecurityDetectionSource,
+  SecurityMonitorConfig,
+  SecuritySeverity,
+  SecurityThreatCategory,
   UserRole,
   WalletTransactionRecord,
   WasteMaterialCategory,
@@ -36,6 +44,10 @@ import {
   computeAllPeriodLeaderboards,
   computeLeaderboardForPeriod,
 } from '../src/utils/leaderboardScoring.js';
+import {
+  DEFAULT_SENSOR_CAPABILITIES,
+  THREAT_CATALOG,
+} from '../src/utils/machineSecurity.js';
 import {
   calculateBagPurity,
   calculateBagReward,
@@ -78,6 +90,9 @@ export interface DatabaseSnapshot {
   scoringConfig: ScoringConfig;
   pointsTransactions: PointsTransactionRecord[];
   leaderboards: PeriodLeaderboards;
+  securityAlerts: SecurityAlertRecord[];
+  securityAuditLogs: SecurityAuditLogEntry[];
+  securityConfig: SecurityMonitorConfig;
 }
 
 export interface SessionValidationResult {
@@ -168,8 +183,10 @@ export class BackendDatabase {
     remainingSeconds?: number;
   } {
     const key = params.rateKey || 'global';
+    let emittedAlert: SecurityAlertRecord | null = null;
+    let emittedRevision = 0;
 
-    return this.runTransaction((state) => {
+    const txResult = this.runTransaction((state) => {
       const activeAttempts = this.filterActiveAttempts(state, key);
       if (activeAttempts.length >= MAX_LOGIN_ATTEMPTS) {
         const remainingSeconds = Math.max(
@@ -207,6 +224,35 @@ export class BackendDatabase {
         const remainingSeconds = isLocked
           ? Math.max(0, Math.ceil((updated[0] + LOCKOUT_WINDOW_MS - Date.now()) / 1000))
           : 0;
+
+        const threshold = Math.max(2, state.securityConfig?.failedLoginThreshold || 3);
+        if (updated.length >= threshold) {
+          const existingOpen = state.securityAlerts.find(
+            (a) =>
+              a.threatType === 'failed_auth_burst' &&
+              a.status !== 'resolved' &&
+              !a.isSimulated &&
+              a.evidenceLog.includes(`sourceKey=${key}`)
+          );
+          if (!existingOpen) {
+            const targetMachine = state.kiosks[0];
+            emittedAlert = this.appendSecurityAlertInTx(state, {
+              machineId: targetMachine ? targetMachine.id : 'PORTAL-AUTH',
+              threatType: 'failed_auth_burst',
+              severity: isLocked ? 'critical' : 'warning',
+              source: 'backend_security',
+              description: `${updated.length} consecutive failed authentication attempts detected for username '${cleanUsername || 'unknown'}' from source '${key}'.`,
+              evidenceLog: `endpoint=/api/auth/login | sourceKey=${key} | targetUser=${userRow?.id || cleanUsername || 'unknown'} | failedAttempts=${updated.length} | locked=${isLocked} | deviceInfo=${params.deviceInfo || 'unknown'}`,
+            });
+            state.revision += 1;
+            emittedRevision = state.revision;
+          } else {
+            existingOpen.evidenceLog = `endpoint=/api/auth/login | sourceKey=${key} | latestUsername=${cleanUsername || 'unknown'} | failedAttempts=${updated.length} | locked=${isLocked}`;
+            if (isLocked) existingOpen.severity = 'critical';
+            existingOpen.description = `${updated.length} consecutive failed authentication attempts detected from source '${key}'.`;
+          }
+        }
+
         return {
           mutate: true,
           result: {
@@ -270,6 +316,11 @@ export class BackendDatabase {
         result: { success: true, user, token, refreshToken, expiresAt },
       };
     });
+
+    if (emittedAlert) {
+      this.emitSecurityAlertSse(emittedAlert, emittedRevision || this.getRevision(), 'security_alert_created');
+    }
+    return txResult;
   }
 
   public validateSession(token: string): SessionValidationResult | null {
@@ -434,6 +485,9 @@ export class BackendDatabase {
               config: state.scoringConfig,
               maskPrivateFlats: false,
             }),
+            securityAlerts: structuredClone(state.securityAlerts),
+            securityAuditLogs: structuredClone(state.securityAuditLogs),
+            securityConfig: structuredClone(state.securityConfig),
           },
         };
       }
@@ -470,6 +524,9 @@ export class BackendDatabase {
             scoringConfig: structuredClone(state.scoringConfig),
             pointsTransactions: [],
             leaderboards: { weekly: [], monthly: [], annual: [], all_time: [] },
+            securityAlerts: [],
+            securityAuditLogs: [],
+            securityConfig: structuredClone(state.securityConfig),
           },
         };
       }
@@ -510,6 +567,9 @@ export class BackendDatabase {
             currentResidentId: user.id,
             maskPrivateFlats: true,
           }),
+          securityAlerts: [],
+          securityAuditLogs: [],
+          securityConfig: structuredClone(state.securityConfig),
         },
       };
     });
@@ -2354,15 +2414,28 @@ export class BackendDatabase {
     return this.runTransaction((s) => ({ result: structuredClone(s.kiosks) }));
   }
 
+  public getSecurityConfigSnapshot(): SecurityMonitorConfig {
+    return this.runTransaction((state) => ({ result: structuredClone(state.securityConfig) }));
+  }
+
+  public isMachineControlRestricted(id: string): boolean {
+    return this.runTransaction((state) => {
+      const k = state.kiosks.find((item) => item.id === id);
+      return { result: Boolean(k?.remoteControlsRestricted) };
+    });
+  }
+
   public updateKioskStatus(
     id: string,
     updates: { online?: boolean; bagStockChange?: number; binFillPct?: number; workerName?: string }
   ): KioskRecord | null {
     const now = new Date().toISOString();
+    let connectivityAlert: SecurityAlertRecord | null = null;
     const res = this.runTransaction((state) => {
       const k = state.kiosks.find((item) => item.id === id);
       if (!k) return { result: null };
 
+      const prevOnline = k.online;
       if (updates.online !== undefined) k.online = updates.online;
       if (updates.bagStockChange !== undefined) {
         k.greenBagStock = Math.max(0, k.greenBagStock + updates.bagStockChange);
@@ -2372,6 +2445,33 @@ export class BackendDatabase {
         k.binFillPct = Math.max(0, Math.min(100, updates.binFillPct));
       }
       k.lastSync = 'Just now';
+      k.lastActivityAt = now;
+
+      if (updates.online !== undefined && updates.online !== prevOnline) {
+        if (!updates.online) {
+          k.securityStatus = k.securityStatus === 'compromised' ? 'compromised' : 'offline';
+          connectivityAlert = this.appendSecurityAlertInTx(state, {
+            machineId: k.id,
+            threatType: 'machine_offline',
+            severity: 'informational',
+            source: 'network_monitor',
+            description: `Machine ${k.id} (${k.location}) transitioned to offline status (${updates.workerName ? `reported by ${updates.workerName}` : 'heartbeat missed'}).`,
+            evidenceLog: `endpoint=/api/kiosks/${k.id} | prevOnline=${prevOnline} | nextOnline=false | actor=${updates.workerName || 'system'}`,
+          });
+        } else {
+          if (k.securityStatus === 'offline') {
+            k.securityStatus = k.requiresManualInspection ? 'inspection_required' : 'normal';
+          }
+          connectivityAlert = this.appendSecurityAlertInTx(state, {
+            machineId: k.id,
+            threatType: 'machine_reconnected',
+            severity: 'informational',
+            source: 'network_monitor',
+            description: `Machine ${k.id} (${k.location}) reconnected to EcoLoop gateway.`,
+            evidenceLog: `endpoint=/api/kiosks/${k.id} | prevOnline=${prevOnline} | nextOnline=true | actor=${updates.workerName || 'system'}`,
+          });
+        }
+      }
 
       if (k.greenBagStock < 40 || k.blueBagStock < 40) {
         const exists = state.notifications.some(
@@ -2420,6 +2520,9 @@ export class BackendDatabase {
       recordId: id,
       summary: `Kiosk ${id} updated`,
     });
+    if (connectivityAlert) {
+      this.emitSecurityAlertSse(connectivityAlert, res.revision, 'security_alert_created');
+    }
     return res.kiosk;
   }
 
@@ -2909,6 +3012,954 @@ export class BackendDatabase {
       revision: rev,
       ownerUserId: user.id,
     });
+  }
+
+  // ==================== MACHINE SECURITY, TAMPER DETECTION & TELEMETRY ====================
+
+  private formatAlertTitle(
+    machineId: string,
+    threatType: SecurityThreatCategory,
+    severity: SecuritySeverity,
+    isSimulated: boolean
+  ): string {
+    const prefix = isSimulated ? '[SIMULATED TEST] ' : '';
+    switch (threatType) {
+      case 'physical_impact':
+        return `${prefix}⚠️ CRITICAL: Possible physical damage detected on Machine #${machineId}.`;
+      case 'enclosure_tamper':
+        return `${prefix}⚠️ ${severity === 'critical' ? 'CRITICAL' : 'WARNING'}: Machine enclosure opened unexpectedly (#${machineId}).`;
+      case 'abnormal_vibration':
+        return `${prefix}⚠️ WARNING: Unusual vibration detected on Machine #${machineId}.`;
+      case 'unauthorized_relocation':
+        return `${prefix}🚨 CRITICAL: Unauthorized movement or relocation on Machine #${machineId}.`;
+      case 'power_disconnect':
+        return `${prefix}🔌 ALERT: Unexpected power disconnection detected on Machine #${machineId}.`;
+      case 'sensor_tamper':
+        return `${prefix}⚠️ CRITICAL: Sensor wiring or telemetry tampering suspected on Machine #${machineId}.`;
+      case 'unusual_shutdown':
+        return `${prefix}⚠️ WARNING: Unusual machine shutdown or restart on Machine #${machineId}.`;
+      case 'failed_auth_burst':
+        return `${prefix}🛡️ SECURITY ALERT: Multiple failed authentication attempts detected.`;
+      case 'unauthorized_access':
+        return `${prefix}🚨 SECURITY ALERT: Unauthorized access attempt detected.`;
+      case 'suspicious_api_traffic':
+        return `${prefix}🛡️ SECURITY ALERT: Abnormal API request burst detected.`;
+      case 'unauthorized_config_change':
+        return `${prefix}🚨 SECURITY ALERT: Unauthorized configuration change blocked.`;
+      case 'firmware_mismatch':
+        return `${prefix}⚠️ CRITICAL: Unexpected firmware or software checksum mismatch (#${machineId}).`;
+      case 'unauthorized_device_connection':
+        return `${prefix}🚨 SECURITY ALERT: Unauthorized machine connection attempt on #${machineId}.`;
+      case 'restricted_control_attempt':
+        return `${prefix}🚨 CRITICAL: Restricted machine control attempt blocked on #${machineId}.`;
+      case 'machine_offline':
+        return `${prefix}🔌 INFO: Machine #${machineId} went offline.`;
+      case 'machine_reconnected':
+        return `${prefix}✅ INFO: Machine #${machineId} reconnected online.`;
+      case 'authorized_maintenance':
+      default:
+        return `${prefix}🔧 INFO: Authorized maintenance notice on Machine #${machineId}.`;
+    }
+  }
+
+  private emitSecurityAlertSse(
+    alert: SecurityAlertRecord,
+    revision: number,
+    eventType: 'security_alert_created' | 'security_alert_updated' | 'machine_security_updated'
+  ): void {
+    eventHub.emitScopedEvent({
+      eventType,
+      revision,
+      recordId: alert.id,
+      summary: `${alert.severity.toUpperCase()}: ${alert.title} (${alert.machineId})`,
+    });
+  }
+
+  private recomputeKioskSecurityStateInTx(state: DatabaseState, kiosk: KioskRecord): void {
+    const openAlerts = state.securityAlerts.filter(
+      (a) => a.machineId === kiosk.id && a.status !== 'resolved'
+    );
+    const hasCritical = openAlerts.some((a) => a.severity === 'critical');
+    const hasWarning = openAlerts.some((a) => a.severity === 'warning');
+
+    if (hasCritical) {
+      kiosk.securityStatus = 'compromised';
+      if (state.securityConfig.autoRestrictControlsOnCritical) {
+        kiosk.remoteControlsRestricted = true;
+      }
+      if (state.securityConfig.requireManualInspectionClearance) {
+        kiosk.requiresManualInspection = true;
+      }
+    } else if (kiosk.requiresManualInspection) {
+      kiosk.securityStatus = 'inspection_required';
+    } else if (hasWarning) {
+      kiosk.securityStatus = 'warning';
+    } else if (!kiosk.online) {
+      kiosk.securityStatus = 'offline';
+    } else {
+      kiosk.securityStatus = 'normal';
+    }
+  }
+
+  private appendSecurityAlertInTx(
+    state: DatabaseState,
+    params: {
+      machineId: string;
+      threatType: SecurityThreatCategory;
+      severity?: SecuritySeverity;
+      source: SecurityDetectionSource;
+      isSimulated?: boolean;
+      title?: string;
+      description: string;
+      evidenceLog: string;
+      actorId?: string;
+      actorName?: string;
+    }
+  ): SecurityAlertRecord {
+    const now = new Date().toISOString();
+    const kiosk = state.kiosks.find((k) => k.id === params.machineId);
+    const meta = THREAT_CATALOG[params.threatType];
+    const severity: SecuritySeverity = params.severity || meta?.defaultSeverity || 'warning';
+    const isSimulated = Boolean(params.isSimulated || params.source === 'simulated_test');
+
+    const machineName = kiosk?.name || (kiosk ? `EcoLoop Kiosk ${kiosk.id}` : 'EcoLoop Portal & API Gateway');
+    const machineLocation = kiosk?.location || 'Municipal Control Plane';
+    const machineWard = kiosk?.ward || 'System';
+
+    if (kiosk) {
+      kiosk.lastActivityAt = now;
+      if (severity === 'critical') {
+        kiosk.securityStatus = 'compromised';
+        if (state.securityConfig.autoRestrictControlsOnCritical) {
+          kiosk.remoteControlsRestricted = true;
+        }
+        if (state.securityConfig.requireManualInspectionClearance) {
+          kiosk.requiresManualInspection = true;
+        }
+      } else if (severity === 'warning' && kiosk.securityStatus !== 'compromised') {
+        kiosk.securityStatus = 'warning';
+      }
+    }
+
+    const machineStatusSnapshot: MachineSecurityStatus =
+      kiosk?.securityStatus || 'normal';
+
+    const title =
+      params.title ||
+      this.formatAlertTitle(params.machineId, params.threatType, severity, isSimulated);
+
+    const alert: SecurityAlertRecord = {
+      id: `SEC-${Date.now()}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`,
+      machineId: params.machineId,
+      machineName,
+      machineLocation,
+      machineWard,
+      threatType: params.threatType,
+      severity,
+      status: 'active',
+      source: params.source,
+      isSimulated,
+      title,
+      description: params.description,
+      evidenceLog: params.evidenceLog,
+      machineStatusSnapshot,
+      detectedAt: now,
+      investigationNotes: [],
+    };
+
+    state.securityAlerts.unshift(alert);
+    if (state.securityAlerts.length > 250) {
+      state.securityAlerts = state.securityAlerts.slice(0, 250);
+    }
+
+    state.securityAuditLogs.unshift({
+      id: `SECAUD-${Date.now()}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`,
+      alertId: alert.id,
+      machineId: alert.machineId,
+      actorId: params.actorId || 'SYSTEM-MONITOR',
+      actorName: params.actorName || (isSimulated ? 'Admin Test Simulator' : 'EcoLoop Security Monitor'),
+      action: isSimulated ? 'SECURITY_SIMULATION_TRIGGERED' : 'SECURITY_ALERT_DETECTED',
+      details: `[${severity.toUpperCase()}] ${title} — ${params.description}`,
+      createdAt: now,
+    });
+    if (state.securityAuditLogs.length > 500) {
+      state.securityAuditLogs = state.securityAuditLogs.slice(0, 500);
+    }
+
+    this.pushNotification(state, {
+      recipientRole: 'admin',
+      type: severity === 'informational' ? 'status_updated' : 'alert',
+      title,
+      message: `${machineName} (${machineLocation}) · ${params.description} [Status: ${machineStatusSnapshot.toUpperCase()} · Evidence: ${params.evidenceLog.slice(0, 140)}]`,
+      timestamp: now,
+      read: false,
+      linkId: alert.id,
+    });
+
+    return alert;
+  }
+
+  public recordBackendSecurityEvent(params: {
+    machineId?: string;
+    threatType: SecurityThreatCategory;
+    severity?: SecuritySeverity;
+    source?: SecurityDetectionSource;
+    description: string;
+    evidenceLog: string;
+    actorId?: string;
+    actorName?: string;
+  }): SecurityAlertRecord {
+    const res = this.runTransaction((state) => {
+      const targetMachineId = params.machineId || state.kiosks[0]?.id || 'PORTAL-AUTH';
+      const alert = this.appendSecurityAlertInTx(state, {
+        machineId: targetMachineId,
+        threatType: params.threatType,
+        severity: params.severity,
+        source: params.source || 'backend_security',
+        description: params.description,
+        evidenceLog: params.evidenceLog,
+        actorId: params.actorId,
+        actorName: params.actorName,
+      });
+      state.revision += 1;
+      return { mutate: true, result: { alert: structuredClone(alert), revision: state.revision } };
+    });
+
+    this.emitSecurityAlertSse(res.alert, res.revision, 'security_alert_created');
+    return res.alert;
+  }
+
+  public getSecurityOverviewForAdmin() {
+    const snap = this.runTransaction((state) => ({
+      result: {
+        kiosks: structuredClone(state.kiosks),
+        securityAlerts: structuredClone(state.securityAlerts),
+        securityAuditLogs: structuredClone(state.securityAuditLogs),
+        securityConfig: structuredClone(state.securityConfig),
+        revision: state.revision,
+      },
+    }));
+    const machines = snap.kiosks.map((k) => ({ ...k }));
+    const alerts = snap.securityAlerts;
+    const activeAlerts = alerts.filter((a) => a.status !== 'resolved');
+    const summary = {
+      totalMachines: machines.length,
+      onlineMachines: machines.filter((m) => m.online).length,
+      offlineMachines: machines.filter((m) => !m.online).length,
+      activeAlertsCount: activeAlerts.length,
+      criticalAlertsCount: activeAlerts.filter((a) => a.severity === 'critical').length,
+      resolvedAlertsCount: alerts.filter((a) => a.status === 'resolved').length,
+      machinesRequiringInspection: machines.filter(
+        (m) => m.requiresManualInspection || m.remoteControlsRestricted
+      ).length,
+    };
+
+    return {
+      summary,
+      machines,
+      alerts,
+      auditLogs: snap.securityAuditLogs,
+      config: snap.securityConfig,
+      revision: snap.revision,
+    };
+  }
+
+  public updateSecurityConfig(
+    patch: Partial<SecurityMonitorConfig>,
+    adminUser: AuthUser
+  ): { success: boolean; config?: SecurityMonitorConfig; error?: string } {
+    const now = new Date().toISOString();
+    const res = this.runTransaction((state) => {
+      const prev = state.securityConfig;
+      const next: SecurityMonitorConfig = {
+        ...prev,
+        failedLoginThreshold:
+          patch.failedLoginThreshold !== undefined
+            ? Math.max(2, Math.min(20, Math.round(Number(patch.failedLoginThreshold) || 3)))
+            : prev.failedLoginThreshold,
+        abnormalApiBurstThreshold:
+          patch.abnormalApiBurstThreshold !== undefined
+            ? Math.max(5, Math.min(500, Math.round(Number(patch.abnormalApiBurstThreshold) || 25)))
+            : prev.abnormalApiBurstThreshold,
+        offlineTimeoutMinutes:
+          patch.offlineTimeoutMinutes !== undefined
+            ? Math.max(1, Math.min(240, Math.round(Number(patch.offlineTimeoutMinutes) || 10)))
+            : prev.offlineTimeoutMinutes,
+        vibrationThresholdG:
+          patch.vibrationThresholdG !== undefined
+            ? Math.max(0.5, Math.min(10, Number(Number(patch.vibrationThresholdG).toFixed(2)) || 2.5))
+            : prev.vibrationThresholdG,
+        enableAudioAlerts:
+          patch.enableAudioAlerts !== undefined ? Boolean(patch.enableAudioAlerts) : prev.enableAudioAlerts,
+        enableEmailDigest:
+          patch.enableEmailDigest !== undefined ? Boolean(patch.enableEmailDigest) : prev.enableEmailDigest,
+        enableSmsCritical:
+          patch.enableSmsCritical !== undefined ? Boolean(patch.enableSmsCritical) : prev.enableSmsCritical,
+        alertEmailRecipient:
+          typeof patch.alertEmailRecipient === 'string' && patch.alertEmailRecipient.trim()
+            ? patch.alertEmailRecipient.trim()
+            : prev.alertEmailRecipient,
+        alertSmsRecipient:
+          typeof patch.alertSmsRecipient === 'string' && patch.alertSmsRecipient.trim()
+            ? patch.alertSmsRecipient.trim()
+            : prev.alertSmsRecipient,
+        autoRestrictControlsOnCritical:
+          patch.autoRestrictControlsOnCritical !== undefined
+            ? Boolean(patch.autoRestrictControlsOnCritical)
+            : prev.autoRestrictControlsOnCritical,
+        requireManualInspectionClearance:
+          patch.requireManualInspectionClearance !== undefined
+            ? Boolean(patch.requireManualInspectionClearance)
+            : prev.requireManualInspectionClearance,
+        updatedAt: now,
+      };
+
+      state.securityConfig = next;
+      state.securityAuditLogs.unshift({
+        id: `SECAUD-${Date.now()}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`,
+        actorId: adminUser.id,
+        actorName: adminUser.name,
+        action: 'SECURITY_CONFIG_UPDATED',
+        details: `Updated security thresholds: failedLogin=${next.failedLoginThreshold}, apiBurst=${next.abnormalApiBurstThreshold}, vibrationG=${next.vibrationThresholdG}g, autoRestrict=${next.autoRestrictControlsOnCritical}`,
+        createdAt: now,
+      });
+      state.revision += 1;
+      return { mutate: true, result: { success: true as const, config: structuredClone(next), revision: state.revision } };
+    });
+
+    eventHub.emitScopedEvent({
+      eventType: 'machine_security_updated',
+      revision: res.revision,
+      summary: `Security monitor configuration updated by ${adminUser.name}`,
+    });
+    return { success: true, config: res.config };
+  }
+
+  public acknowledgeSecurityAlert(
+    alertId: string,
+    adminUser: AuthUser,
+    note?: string
+  ): { success: boolean; alert?: SecurityAlertRecord; error?: string } {
+    const now = new Date().toISOString();
+    const res = this.runTransaction((state) => {
+      const alert = state.securityAlerts.find((a) => a.id === alertId);
+      if (!alert) return { result: { success: false as const, error: 'Security alert not found.' } };
+      if (alert.status === 'resolved') {
+        return { result: { success: false as const, error: 'Alert is already resolved.' } };
+      }
+
+      alert.status = 'acknowledged';
+      alert.acknowledgedAt = alert.acknowledgedAt || now;
+      alert.acknowledgedBy = alert.acknowledgedBy || adminUser.name;
+
+      if (note && note.trim()) {
+        alert.investigationNotes.push({
+          id: `NOTE-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+          authorId: adminUser.id,
+          authorName: adminUser.name,
+          note: note.trim(),
+          action: 'acknowledged',
+          createdAt: now,
+        });
+      }
+
+      state.securityAuditLogs.unshift({
+        id: `SECAUD-${Date.now()}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`,
+        alertId: alert.id,
+        machineId: alert.machineId,
+        actorId: adminUser.id,
+        actorName: adminUser.name,
+        action: 'SECURITY_ALERT_ACKNOWLEDGED',
+        details: `Acknowledged ${alert.id} on ${alert.machineId}${note ? ` — ${note.trim()}` : ''}`,
+        createdAt: now,
+      });
+
+      state.revision += 1;
+      return { mutate: true, result: { success: true as const, alert: structuredClone(alert), revision: state.revision } };
+    });
+
+    if (!res.success) return { success: false, error: res.error };
+    this.emitSecurityAlertSse(res.alert, res.revision, 'security_alert_updated');
+    return { success: true, alert: res.alert };
+  }
+
+  public assignSecurityAlert(
+    alertId: string,
+    assignee: { id: string; name: string },
+    adminUser: AuthUser
+  ): { success: boolean; alert?: SecurityAlertRecord; error?: string } {
+    const now = new Date().toISOString();
+    const res = this.runTransaction((state) => {
+      const alert = state.securityAlerts.find((a) => a.id === alertId);
+      if (!alert) return { result: { success: false as const, error: 'Security alert not found.' } };
+      if (alert.status === 'resolved') {
+        return { result: { success: false as const, error: 'Cannot reassign a resolved alert.' } };
+      }
+
+      alert.assignedToId = assignee.id;
+      alert.assignedToName = assignee.name;
+      if (alert.status === 'active' || alert.status === 'acknowledged') {
+        alert.status = 'investigating';
+        alert.acknowledgedAt = alert.acknowledgedAt || now;
+        alert.acknowledgedBy = alert.acknowledgedBy || adminUser.name;
+      }
+
+      alert.investigationNotes.push({
+        id: `NOTE-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+        authorId: adminUser.id,
+        authorName: adminUser.name,
+        note: `Assigned investigation to ${assignee.name} (${assignee.id}).`,
+        action: 'assigned',
+        createdAt: now,
+      });
+
+      state.securityAuditLogs.unshift({
+        id: `SECAUD-${Date.now()}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`,
+        alertId: alert.id,
+        machineId: alert.machineId,
+        actorId: adminUser.id,
+        actorName: adminUser.name,
+        action: 'SECURITY_ALERT_ASSIGNED',
+        details: `Assigned ${alert.id} to ${assignee.name} (${assignee.id})`,
+        createdAt: now,
+      });
+
+      if (assignee.id.startsWith('WRK')) {
+        this.pushNotification(state, {
+          recipientRole: 'worker',
+          recipientId: assignee.id,
+          type: 'alert',
+          title: `🔍 Security Inspection Assigned: ${alert.machineId}`,
+          message: `Admin assigned you to inspect ${alert.machineName} (${alert.machineLocation}) regarding ${alert.threatType.replace(/_/g, ' ')}.`,
+          timestamp: now,
+          read: false,
+          linkId: alert.id,
+        });
+      }
+
+      state.revision += 1;
+      return { mutate: true, result: { success: true as const, alert: structuredClone(alert), revision: state.revision } };
+    });
+
+    if (!res.success) return { success: false, error: res.error };
+    this.emitSecurityAlertSse(res.alert, res.revision, 'security_alert_updated');
+    return { success: true, alert: res.alert };
+  }
+
+  public addSecurityInvestigationNote(
+    alertId: string,
+    note: string,
+    adminUser: AuthUser
+  ): { success: boolean; alert?: SecurityAlertRecord; error?: string } {
+    if (!note || !note.trim()) {
+      return { success: false, error: 'Investigation note cannot be empty.' };
+    }
+    const now = new Date().toISOString();
+    const res = this.runTransaction((state) => {
+      const alert = state.securityAlerts.find((a) => a.id === alertId);
+      if (!alert) return { result: { success: false as const, error: 'Security alert not found.' } };
+
+      if (alert.status === 'active') {
+        alert.status = 'investigating';
+      }
+      alert.investigationNotes.push({
+        id: `NOTE-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+        authorId: adminUser.id,
+        authorName: adminUser.name,
+        note: note.trim(),
+        action: 'note_added',
+        createdAt: now,
+      });
+
+      state.securityAuditLogs.unshift({
+        id: `SECAUD-${Date.now()}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`,
+        alertId: alert.id,
+        machineId: alert.machineId,
+        actorId: adminUser.id,
+        actorName: adminUser.name,
+        action: 'SECURITY_NOTE_ADDED',
+        details: `Note on ${alert.id}: ${note.trim()}`,
+        createdAt: now,
+      });
+
+      state.revision += 1;
+      return { mutate: true, result: { success: true as const, alert: structuredClone(alert), revision: state.revision } };
+    });
+
+    if (!res.success) return { success: false, error: res.error };
+    this.emitSecurityAlertSse(res.alert, res.revision, 'security_alert_updated');
+    return { success: true, alert: res.alert };
+  }
+
+  public resolveSecurityAlert(
+    alertId: string,
+    adminUser: AuthUser,
+    resolutionNote?: string,
+    clearInspectionFlag = false
+  ): { success: boolean; alert?: SecurityAlertRecord; machine?: KioskRecord; error?: string } {
+    const now = new Date().toISOString();
+    const res = this.runTransaction((state) => {
+      const alert = state.securityAlerts.find((a) => a.id === alertId);
+      if (!alert) return { result: { success: false as const, error: 'Security alert not found.' } };
+
+      alert.status = 'resolved';
+      alert.resolvedAt = now;
+      alert.resolvedBy = adminUser.name;
+      alert.acknowledgedAt = alert.acknowledgedAt || now;
+      alert.acknowledgedBy = alert.acknowledgedBy || adminUser.name;
+
+      alert.investigationNotes.push({
+        id: `NOTE-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+        authorId: adminUser.id,
+        authorName: adminUser.name,
+        note: (resolutionNote && resolutionNote.trim()) || 'Marked resolved after Admin verification.',
+        action: 'resolved',
+        createdAt: now,
+      });
+
+      const kiosk = state.kiosks.find((k) => k.id === alert.machineId);
+      if (kiosk) {
+        if (clearInspectionFlag) {
+          kiosk.requiresManualInspection = false;
+          kiosk.remoteControlsRestricted = false;
+        }
+        this.recomputeKioskSecurityStateInTx(state, kiosk);
+        alert.machineStatusSnapshot = kiosk.securityStatus;
+      }
+
+      for (const n of state.notifications) {
+        if (n.recipientRole === 'admin' && n.linkId === alert.id) {
+          n.read = true;
+        }
+      }
+
+      state.securityAuditLogs.unshift({
+        id: `SECAUD-${Date.now()}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`,
+        alertId: alert.id,
+        machineId: alert.machineId,
+        actorId: adminUser.id,
+        actorName: adminUser.name,
+        action: 'SECURITY_ALERT_RESOLVED',
+        details: `Resolved ${alert.id} on ${alert.machineId}${clearInspectionFlag ? ' (+ cleared manual inspection lock)' : ''}${resolutionNote ? ` — ${resolutionNote.trim()}` : ''}`,
+        createdAt: now,
+      });
+
+      state.revision += 1;
+      return {
+        mutate: true,
+        result: {
+          success: true as const,
+          alert: structuredClone(alert),
+          machine: kiosk ? structuredClone(kiosk) : undefined,
+          revision: state.revision,
+        },
+      };
+    });
+
+    if (!res.success) return { success: false, error: res.error };
+    this.emitSecurityAlertSse(res.alert, res.revision, 'security_alert_updated');
+    return { success: true, alert: res.alert, machine: res.machine };
+  }
+
+  public clearMachineInspection(
+    machineId: string,
+    adminUser: AuthUser,
+    notes?: string
+  ): { success: boolean; machine?: KioskRecord; error?: string } {
+    const now = new Date().toISOString();
+    const res = this.runTransaction((state) => {
+      const kiosk = state.kiosks.find((k) => k.id === machineId);
+      if (!kiosk) return { result: { success: false as const, error: 'Machine not found.' } };
+
+      const unresolvedCritical = state.securityAlerts.filter(
+        (a) => a.machineId === machineId && a.status !== 'resolved' && a.severity === 'critical'
+      );
+      if (unresolvedCritical.length > 0) {
+        return {
+          result: {
+            success: false as const,
+            error: `Cannot clear inspection lock while ${unresolvedCritical.length} critical alert(s) remain unresolved on ${machineId}. Resolve them first.`,
+          },
+        };
+      }
+
+      kiosk.requiresManualInspection = false;
+      kiosk.remoteControlsRestricted = false;
+      this.recomputeKioskSecurityStateInTx(state, kiosk);
+
+      state.securityAuditLogs.unshift({
+        id: `SECAUD-${Date.now()}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`,
+        machineId: kiosk.id,
+        actorId: adminUser.id,
+        actorName: adminUser.name,
+        action: 'MACHINE_INSPECTION_CLEARED',
+        details: `Manual inspection cleared & remote controls restored for ${kiosk.id}${notes ? ` — ${notes.trim()}` : ''}`,
+        createdAt: now,
+      });
+
+      state.revision += 1;
+      return { mutate: true, result: { success: true as const, machine: structuredClone(kiosk), revision: state.revision } };
+    });
+
+    if (!res.success) return { success: false, error: res.error };
+    eventHub.emitScopedEvent({
+      eventType: 'machine_security_updated',
+      revision: res.revision,
+      recordId: machineId,
+      summary: `Machine ${machineId} inspection cleared by ${adminUser.name}`,
+    });
+    return { success: true, machine: res.machine };
+  }
+
+  public getMachineDeviceSecret(machineId: string): string {
+    const pepper = process.env.ECOLOOP_DEVICE_SECRET_PEPPER || 'ecoloop-device-hmac-v1-secret';
+    return crypto
+      .createHmac('sha256', pepper)
+      .update(`machine:${machineId}`)
+      .digest('hex');
+  }
+
+  public getMachineProvisioningInfo(machineId: string) {
+    const kiosk = this.runTransaction((state) => ({
+      result: structuredClone(state.kiosks.find((k) => k.id === machineId) || null),
+    }));
+    if (!kiosk) return null;
+    const deviceSecret = this.getMachineDeviceSecret(machineId);
+    return {
+      machineId: kiosk.id,
+      machineName: kiosk.name,
+      location: kiosk.location,
+      ward: kiosk.ward,
+      firmwareVersion: kiosk.firmwareVersion || 'v2.4.1-gateway',
+      sensorCapabilities: kiosk.sensorCapabilities || { ...DEFAULT_SENSOR_CAPABILITIES },
+      authMethod: 'HMAC-SHA256 (x-ecoloop-device-signature) or Provisioned Device Secret (x-ecoloop-device-secret)',
+      deviceSecret,
+      telemetryEndpoint: `/api/machines/${kiosk.id}/telemetry`,
+    };
+  }
+
+  public verifyMachineTelemetryAuth(
+    machineId: string,
+    headers: Record<string, string | string[] | undefined>,
+    bodyPayload: unknown
+  ): { authenticated: boolean; method?: string; reason?: string } {
+    const expectedSecret = this.getMachineDeviceSecret(machineId);
+    const rawSecretHeader = headers['x-ecoloop-device-secret'];
+    const suppliedSecret = Array.isArray(rawSecretHeader) ? rawSecretHeader[0] : rawSecretHeader;
+
+    if (typeof suppliedSecret === 'string' && suppliedSecret.length > 0) {
+      const a = Buffer.from(suppliedSecret.trim());
+      const b = Buffer.from(expectedSecret);
+      if (a.length === b.length && crypto.timingSafeEqual(a, b)) {
+        return { authenticated: true, method: 'device_secret' };
+      }
+      return { authenticated: false, reason: 'Invalid x-ecoloop-device-secret credential.' };
+    }
+
+    const rawSigHeader = headers['x-ecoloop-device-signature'];
+    const suppliedSig = Array.isArray(rawSigHeader) ? rawSigHeader[0] : rawSigHeader;
+    if (typeof suppliedSig === 'string' && suppliedSig.length > 0) {
+      const rawJson = typeof bodyPayload === 'string' ? bodyPayload : JSON.stringify(bodyPayload || {});
+      const expectedHex = crypto
+        .createHmac('sha256', expectedSecret)
+        .update(rawJson)
+        .digest('hex');
+      const normalized = suppliedSig.replace(/^sha256=/i, '').trim();
+      const a = Buffer.from(normalized);
+      const b = Buffer.from(expectedHex);
+      if (a.length === b.length && crypto.timingSafeEqual(a, b)) {
+        return { authenticated: true, method: 'hmac_sha256' };
+      }
+      return { authenticated: false, reason: 'Invalid HMAC-SHA256 x-ecoloop-device-signature.' };
+    }
+
+    return {
+      authenticated: false,
+      reason: 'Missing x-ecoloop-device-secret or x-ecoloop-device-signature header.',
+    };
+  }
+
+  public ingestMachineTelemetry(params: {
+    machineId: string;
+    payload: {
+      eventType?: string;
+      enclosureOpen?: boolean;
+      vibrationG?: number;
+      impactDetected?: boolean;
+      powerDisconnected?: boolean;
+      relocationDetected?: boolean;
+      sensorTamperDetected?: boolean;
+      unusualShutdown?: boolean;
+      firmwareVersion?: string;
+      online?: boolean;
+      binFillPct?: number;
+      sensorCapabilities?: Partial<MachineSensorCapabilities>;
+    };
+    sourceIp: string;
+  }): {
+    success: boolean;
+    statusCode: number;
+    error?: string;
+    code?: string;
+    machine?: KioskRecord;
+    triggeredAlerts?: SecurityAlertRecord[];
+  } {
+    const now = new Date().toISOString();
+    const emitted: SecurityAlertRecord[] = [];
+
+    const tx = this.runTransaction((state) => {
+      const kiosk = state.kiosks.find((k) => k.id === params.machineId);
+      if (!kiosk) {
+        return {
+          result: {
+            success: false as const,
+            statusCode: 404,
+            error: `Machine ${params.machineId} not found.`,
+          },
+        };
+      }
+
+      // Allow authenticated controller handshake to register installed hardware sensors,
+      // otherwise keep existing declared sensor capabilities honest.
+      const caps: MachineSensorCapabilities = {
+        ...DEFAULT_SENSOR_CAPABILITIES,
+        ...(kiosk.sensorCapabilities || {}),
+        ...(params.payload.sensorCapabilities || {}),
+      };
+
+      const missingSensors: string[] = [];
+      if (params.payload.enclosureOpen && !caps.enclosureDoorSensor) {
+        missingSensors.push('enclosureDoorSensor');
+      }
+      if (params.payload.vibrationG !== undefined && params.payload.vibrationG > 0 && !caps.vibrationSensor) {
+        missingSensors.push('vibrationSensor');
+      }
+      if (params.payload.impactDetected && !caps.impactSensor) {
+        missingSensors.push('impactSensor');
+      }
+      if (params.payload.powerDisconnected && !caps.powerMonitor) {
+        missingSensors.push('powerMonitor');
+      }
+      if (params.payload.relocationDetected && !caps.vibrationSensor) {
+        missingSensors.push('vibrationSensor');
+      }
+
+      if (missingSensors.length > 0) {
+        return {
+          result: {
+            success: false as const,
+            statusCode: 400,
+            code: 'SENSOR_UNAVAILABLE',
+            error: `Hardware telemetry rejected for ${kiosk.id}: required physical sensor(s) [${missingSensors.join(', ')}] are NOT connected/provisioned on this machine. Connect physical hardware or use Admin Simulation Test Mode instead.`,
+          },
+        };
+      }
+
+      if (params.payload.sensorCapabilities) {
+        kiosk.sensorCapabilities = caps;
+      }
+
+      kiosk.lastActivityAt = now;
+      kiosk.lastSync = 'Just now';
+      if (params.payload.online !== undefined) kiosk.online = Boolean(params.payload.online);
+      if (params.payload.binFillPct !== undefined) {
+        kiosk.binFillPct = Math.max(0, Math.min(100, Number(params.payload.binFillPct)));
+      }
+
+      const expectedFirmware = kiosk.firmwareVersion || 'v2.4.1-gateway';
+      if (
+        params.payload.firmwareVersion &&
+        params.payload.firmwareVersion.trim() &&
+        params.payload.firmwareVersion.trim() !== expectedFirmware
+      ) {
+        const fwAlert = this.appendSecurityAlertInTx(state, {
+          machineId: kiosk.id,
+          threatType: 'firmware_mismatch',
+          severity: 'critical',
+          source: 'hardware_sensor',
+          description: `Unexpected firmware change on ${kiosk.id}: expected '${expectedFirmware}', reported '${params.payload.firmwareVersion.trim()}'.`,
+          evidenceLog: `endpoint=/api/machines/${kiosk.id}/telemetry | sourceIp=${params.sourceIp} | expectedFw=${expectedFirmware} | reportedFw=${params.payload.firmwareVersion.trim()}`,
+        });
+        emitted.push(fwAlert);
+      }
+
+      if (params.payload.enclosureOpen) {
+        emitted.push(
+          this.appendSecurityAlertInTx(state, {
+            machineId: kiosk.id,
+            threatType: 'enclosure_tamper',
+            severity: 'critical',
+            source: 'hardware_sensor',
+            description: `Enclosure magnetic/reed sensor triggered unexpected door opening on ${kiosk.id} (${kiosk.location}).`,
+            evidenceLog: `sensor=enclosureDoorSensor | state=OPEN | sourceIp=${params.sourceIp}`,
+          })
+        );
+      }
+
+      const vibThreshold = state.securityConfig.vibrationThresholdG || 2.5;
+      if (
+        typeof params.payload.vibrationG === 'number' &&
+        params.payload.vibrationG >= vibThreshold
+      ) {
+        const isCriticalImpact = params.payload.vibrationG >= vibThreshold * 1.8;
+        emitted.push(
+          this.appendSecurityAlertInTx(state, {
+            machineId: kiosk.id,
+            threatType: isCriticalImpact ? 'physical_impact' : 'abnormal_vibration',
+            severity: isCriticalImpact ? 'critical' : 'warning',
+            source: 'hardware_sensor',
+            description: `Accelerometer measured ${params.payload.vibrationG.toFixed(2)}g vibration (threshold ${vibThreshold}g) on ${kiosk.id}.`,
+            evidenceLog: `sensor=vibrationSensor | measuredG=${params.payload.vibrationG.toFixed(2)}g | threshold=${vibThreshold}g | sourceIp=${params.sourceIp}`,
+          })
+        );
+      }
+
+      if (params.payload.impactDetected) {
+        emitted.push(
+          this.appendSecurityAlertInTx(state, {
+            machineId: kiosk.id,
+            threatType: 'physical_impact',
+            severity: 'critical',
+            source: 'hardware_sensor',
+            description: `Shock/impact piezo detector reported physical damage event on ${kiosk.id}.`,
+            evidenceLog: `sensor=impactSensor | impactDetected=true | sourceIp=${params.sourceIp}`,
+          })
+        );
+      }
+
+      if (params.payload.powerDisconnected) {
+        kiosk.online = false;
+        emitted.push(
+          this.appendSecurityAlertInTx(state, {
+            machineId: kiosk.id,
+            threatType: 'power_disconnect',
+            severity: 'critical',
+            source: 'hardware_sensor',
+            description: `Mains power monitor detected unexpected AC/DC disconnect on ${kiosk.id}.`,
+            evidenceLog: `sensor=powerMonitor | acMains=LOST | sourceIp=${params.sourceIp}`,
+          })
+        );
+      }
+
+      if (params.payload.relocationDetected) {
+        emitted.push(
+          this.appendSecurityAlertInTx(state, {
+            machineId: kiosk.id,
+            threatType: 'unauthorized_relocation',
+            severity: 'critical',
+            source: 'hardware_sensor',
+            description: `Tilt/accelerometer sensor reported unauthorized relocation movement of ${kiosk.id}.`,
+            evidenceLog: `sensor=vibrationSensor | relocationDetected=true | sourceIp=${params.sourceIp}`,
+          })
+        );
+      }
+
+      if (params.payload.sensorTamperDetected) {
+        emitted.push(
+          this.appendSecurityAlertInTx(state, {
+            machineId: kiosk.id,
+            threatType: 'sensor_tamper',
+            severity: 'critical',
+            source: 'hardware_sensor',
+            description: `Controller watchdog reported disconnected or shorted sensor harness on ${kiosk.id}.`,
+            evidenceLog: `sensor=controllerLogs | loopContinuity=OPEN_FAULT | sourceIp=${params.sourceIp}`,
+          })
+        );
+      }
+
+      if (params.payload.unusualShutdown) {
+        emitted.push(
+          this.appendSecurityAlertInTx(state, {
+            machineId: kiosk.id,
+            threatType: 'unusual_shutdown',
+            severity: 'warning',
+            source: 'hardware_sensor',
+            description: `Unexpected brownout / watchdog reboot recorded on ${kiosk.id}.`,
+            evidenceLog: `sensor=powerMonitor | watchdogReset=true | sourceIp=${params.sourceIp}`,
+          })
+        );
+      }
+
+      this.recomputeKioskSecurityStateInTx(state, kiosk);
+      state.revision += 1;
+      return {
+        mutate: true,
+        result: {
+          success: true as const,
+          statusCode: 200,
+          machine: structuredClone(kiosk),
+          triggeredAlerts: structuredClone(emitted),
+          revision: state.revision,
+        },
+      };
+    });
+
+    if (!tx.success) {
+      return {
+        success: false,
+        statusCode: tx.statusCode,
+        code: (tx as { code?: string }).code,
+        error: tx.error,
+      };
+    }
+
+    for (const alert of tx.triggeredAlerts) {
+      this.emitSecurityAlertSse(alert, tx.revision, 'security_alert_created');
+    }
+    return {
+      success: true,
+      statusCode: 200,
+      machine: tx.machine,
+      triggeredAlerts: tx.triggeredAlerts,
+    };
+  }
+
+  public simulateSecurityEvent(params: {
+    machineId: string;
+    threatType: SecurityThreatCategory;
+    adminUser: AuthUser;
+    customNotes?: string;
+  }): { success: boolean; alert?: SecurityAlertRecord; machine?: KioskRecord; error?: string } {
+    if (!THREAT_CATALOG[params.threatType]) {
+      return { success: false, error: `Unknown threatType '${params.threatType}'.` };
+    }
+
+    const res = this.runTransaction((state) => {
+      const kiosk = state.kiosks.find((k) => k.id === params.machineId);
+      if (!kiosk) return { result: { success: false as const, error: `Machine ${params.machineId} not found.` } };
+
+      const meta = THREAT_CATALOG[params.threatType];
+      const hwNote = meta.requiresHardware
+        ? `Hardware sensor '${meta.requiredSensor || 'physical'}' is not physically attached; this is an Admin-initiated simulated readiness test.`
+        : `Simulated digital security drill triggered by Admin.`;
+
+      const alert = this.appendSecurityAlertInTx(state, {
+        machineId: kiosk.id,
+        threatType: params.threatType,
+        severity: meta.defaultSeverity,
+        source: 'simulated_test',
+        isSimulated: true,
+        description: `${meta.label} test drill on ${kiosk.id} (${kiosk.location}). ${hwNote}${params.customNotes ? ` Note: ${params.customNotes}` : ''}`,
+        evidenceLog: `simulation=true | triggeredBy=${params.adminUser.id} (${params.adminUser.username}) | simulatedThreat=${params.threatType}`,
+        actorId: params.adminUser.id,
+        actorName: params.adminUser.name,
+      });
+
+      state.revision += 1;
+      return {
+        mutate: true,
+        result: {
+          success: true as const,
+          alert: structuredClone(alert),
+          machine: structuredClone(kiosk),
+          revision: state.revision,
+        },
+      };
+    });
+
+    if (!res.success) return { success: false, error: res.error };
+    this.emitSecurityAlertSse(res.alert, res.revision, 'security_alert_created');
+    return { success: true, alert: res.alert, machine: res.machine };
   }
 
   // ==================== ADMIN RESET TO DEMO DEFAULTS ====================

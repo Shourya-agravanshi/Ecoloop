@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Award,
   Bell,
@@ -17,6 +17,7 @@ import {
   Recycle,
   Scale,
   Settings,
+  ShieldAlert,
   ShieldCheck,
   Sun,
   Trophy,
@@ -27,6 +28,7 @@ import {
   X,
 } from 'lucide-react';
 import { TRANSLATIONS } from '../i18n';
+import { store } from '../services/store';
 import type { AuthUser, Language, PageId, UserRole } from '../types';
 
 interface SidebarProps {
@@ -61,6 +63,23 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onCloseMobile,
 }) => {
   const t = TRANSLATIONS[language];
+  const [activeSecurityAlertsCount, setActiveSecurityAlertsCount] = useState<number>(() =>
+    activeRole === 'admin' ? store.getSecurityAlerts().filter((a) => a.status !== 'resolved').length : 0
+  );
+
+  useEffect(() => {
+    if (activeRole !== 'admin') {
+      setActiveSecurityAlertsCount(0);
+      return;
+    }
+    const updateCount = () => {
+      setActiveSecurityAlertsCount(
+        store.getSecurityAlerts().filter((a) => a.status !== 'resolved').length
+      );
+    };
+    updateCount();
+    return store.subscribe(updateCount);
+  }, [activeRole]);
 
   // Role-specific navigation items
   const adminNavItems = [
@@ -105,6 +124,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
       label: 'Recycling Performance',
       icon: <Award className="h-4 w-4 shrink-0" />,
       page: 'admin' as PageId,
+    },
+    {
+      id: 'security',
+      label: 'Machine Security & Alerts',
+      icon: <ShieldAlert className="h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400" />,
+      page: 'admin' as PageId,
+      badge: activeSecurityAlertsCount > 0 ? activeSecurityAlertsCount : undefined,
     },
     {
       id: 'settings',
@@ -290,7 +316,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 }`}
               >
                 {item.icon}
-                <span className="truncate">{item.label}</span>
+                <span className="flex-1 truncate">{item.label}</span>
+                {'badge' in item && typeof item.badge === 'number' && (
+                  <span className="rounded-full bg-rose-600 px-2 py-0.5 font-mono text-[10px] font-extrabold text-white">
+                    {item.badge}
+                  </span>
+                )}
               </button>
             );
           })}

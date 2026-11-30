@@ -75,6 +75,52 @@ export interface AdminKpi {
   subtextHi: string;
 }
 
+export type SecuritySeverity = 'critical' | 'warning' | 'informational';
+
+export type SecurityAlertStatus = 'active' | 'acknowledged' | 'investigating' | 'resolved';
+
+export type SecurityDetectionSource =
+  | 'hardware_sensor'
+  | 'backend_security'
+  | 'network_monitor'
+  | 'simulated_test';
+
+export type SecurityThreatCategory =
+  | 'enclosure_tamper'
+  | 'abnormal_vibration'
+  | 'physical_impact'
+  | 'unauthorized_relocation'
+  | 'power_disconnect'
+  | 'sensor_tamper'
+  | 'unusual_shutdown'
+  | 'failed_auth_burst'
+  | 'unauthorized_access'
+  | 'suspicious_api_traffic'
+  | 'unauthorized_config_change'
+  | 'firmware_mismatch'
+  | 'unauthorized_device_connection'
+  | 'restricted_control_attempt'
+  | 'machine_offline'
+  | 'machine_reconnected'
+  | 'authorized_maintenance';
+
+export type MachineSecurityStatus =
+  | 'normal'
+  | 'warning'
+  | 'inspection_required'
+  | 'compromised'
+  | 'offline';
+
+export interface MachineSensorCapabilities {
+  enclosureDoorSensor: boolean;
+  vibrationSensor: boolean;
+  impactSensor: boolean;
+  powerMonitor: boolean;
+  networkHeartbeat: boolean;
+  deviceAuthRegistered: boolean;
+  controllerLogs: boolean;
+}
+
 export interface KioskRecord {
   id: string;
   location: string;
@@ -84,6 +130,13 @@ export interface KioskRecord {
   binFillPct: number;
   online: boolean;
   lastSync: string;
+  name?: string;
+  lastActivityAt?: string;
+  securityStatus?: MachineSecurityStatus;
+  remoteControlsRestricted?: boolean;
+  requiresManualInspection?: boolean;
+  firmwareVersion?: string;
+  sensorCapabilities?: MachineSensorCapabilities;
 }
 
 export interface FlaggedBagRecord {
@@ -485,6 +538,9 @@ export type SyncEventType =
   | 'reward_config_updated'
   | 'scoring_config_updated'
   | 'points_adjusted'
+  | 'security_alert_created'
+  | 'security_alert_updated'
+  | 'machine_security_updated'
   | 'worker_updated'
   | 'notification_updated'
   | 'system_reset';
@@ -628,4 +684,68 @@ export interface ResidentPerformanceMetrics {
   // Chart series
   purityTrend: Array<{ label: string; purityPct: number; targetPct: number; bagId: string }>;
   monthlyWeightTrend: Array<{ month: string; acceptedKg: number; rejectedKg: number }>;
+}
+
+// ==========================================
+// Machine Security & Tamper Monitoring
+// ==========================================
+
+export interface SecurityInvestigationNote {
+  id: string;
+  authorId: string;
+  authorName: string;
+  note: string;
+  action: string;
+  createdAt: string;
+}
+
+export interface SecurityAlertRecord {
+  id: string;
+  machineId: string;
+  machineName: string;
+  machineLocation: string;
+  machineWard: string;
+  threatType: SecurityThreatCategory;
+  severity: SecuritySeverity;
+  status: SecurityAlertStatus;
+  source: SecurityDetectionSource;
+  isSimulated: boolean;
+  title: string;
+  description: string;
+  evidenceLog: string;
+  machineStatusSnapshot: MachineSecurityStatus;
+  detectedAt: string;
+  acknowledgedAt?: string;
+  acknowledgedBy?: string;
+  assignedToId?: string;
+  assignedToName?: string;
+  resolvedAt?: string;
+  resolvedBy?: string;
+  investigationNotes: SecurityInvestigationNote[];
+}
+
+export interface SecurityAuditLogEntry {
+  id: string;
+  alertId?: string;
+  machineId?: string;
+  actorId: string;
+  actorName: string;
+  action: string;
+  details: string;
+  createdAt: string;
+}
+
+export interface SecurityMonitorConfig {
+  failedLoginThreshold: number;
+  abnormalApiBurstThreshold: number;
+  offlineTimeoutMinutes: number;
+  vibrationThresholdG: number;
+  enableAudioAlerts: boolean;
+  enableEmailDigest: boolean;
+  enableSmsCritical: boolean;
+  alertEmailRecipient: string;
+  alertSmsRecipient: string;
+  autoRestrictControlsOnCritical: boolean;
+  requireManualInspectionClearance: boolean;
+  updatedAt?: string;
 }
