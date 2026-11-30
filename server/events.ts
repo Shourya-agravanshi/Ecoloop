@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import type { Response } from 'express';
-import type { SyncEventPayload, SyncEventType, UserRole } from '../src/types';
+import type { SyncEventPayload, SyncEventType, UserRole } from '../src/types.js';
 
 export interface SseClient {
   clientId: string;

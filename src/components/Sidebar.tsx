@@ -101,6 +101,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
       page: 'admin' as PageId,
     },
     {
+      id: 'performance',
+      label: 'Recycling Performance',
+      icon: <Award className="h-4 w-4 shrink-0" />,
+      page: 'admin' as PageId,
+    },
+    {
       id: 'settings',
       label: 'System Data & Controls',
       icon: <Settings className="h-4 w-4 shrink-0" />,
@@ -119,6 +125,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
       id: 'tasks',
       label: 'Assigned Tasks & Issues',
       icon: <Package className="h-4 w-4 shrink-0" />,
+      page: 'worker' as PageId,
+    },
+    {
+      id: 'bags',
+      label: 'Bag Verification Queue',
+      icon: <Scale className="h-4 w-4 shrink-0" />,
       page: 'worker' as PageId,
     },
     {

@@ -13,12 +13,14 @@ import {
   INITIAL_NOTIFICATIONS,
   INITIAL_PAYOUTS,
   INITIAL_POINTS_CONFIG,
+  INITIAL_RECYCLING_BAGS,
   INITIAL_REDEMPTIONS,
   INITIAL_RESIDENTS,
   INITIAL_REWARDS,
   INITIAL_VERIFICATIONS,
   INITIAL_WORKERS,
 } from '../src/data/seeds.js';
+import { DEFAULT_REWARD_CONFIG } from '../src/utils/recyclingPerformance.js';
 import type {
   AppNotification,
   CertificateRecord,
@@ -29,6 +31,8 @@ import type {
   PayoutRecord,
   PickupTask,
   PointsRuleConfig,
+  RecyclingBagRecord,
+  RecyclingRewardConfig,
   RecyclingVerificationRecord,
   RedeemableReward,
   ResidentProfile,
@@ -36,7 +40,7 @@ import type {
   UserRole,
   WalletTransactionRecord,
   WorkerProfile,
-} from '../src/types';
+} from '../src/types.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -93,6 +97,9 @@ export interface DatabaseState {
   certificates: CertificateRecord[];
   rewards: RedeemableReward[];
   redemptions: RewardRedemption[];
+  recyclingBags: RecyclingBagRecord[];
+  rewardConfig: RecyclingRewardConfig;
+  unlockedMilestonesByResident: Record<string, number[]>;
 }
 
 export interface StorageDriver {
@@ -272,6 +279,11 @@ function buildSeedState(useLegacyJson = true): DatabaseState {
     ),
     rewards: structuredClone(legacy?.rewards?.length ? legacy.rewards : INITIAL_REWARDS),
     redemptions: structuredClone(legacy?.redemptions?.length ? legacy.redemptions : INITIAL_REDEMPTIONS),
+    recyclingBags: structuredClone(INITIAL_RECYCLING_BAGS),
+    rewardConfig: structuredClone(DEFAULT_REWARD_CONFIG),
+    unlockedMilestonesByResident: {
+      'RES-1042': [3],
+    },
   };
 }
 
@@ -438,6 +450,9 @@ class SqliteStorageDriver implements StorageDriver {
       certificates: kv.get('certificates') || [],
       rewards: kv.get('rewards') || [],
       redemptions: kv.get('redemptions') || [],
+      recyclingBags: kv.get('recyclingBags') ?? structuredClone(INITIAL_RECYCLING_BAGS),
+      rewardConfig: kv.get('rewardConfig') ?? structuredClone(DEFAULT_REWARD_CONFIG),
+      unlockedMilestonesByResident: kv.get('unlockedMilestonesByResident') ?? { 'RES-1042': [3] },
     };
   }
 
@@ -462,6 +477,9 @@ class SqliteStorageDriver implements StorageDriver {
       'certificates',
       'rewards',
       'redemptions',
+      'recyclingBags',
+      'rewardConfig',
+      'unlockedMilestonesByResident',
     ];
     for (const k of kvKeys) {
       upsertKv.run(k, JSON.stringify(state[k]));
@@ -598,7 +616,12 @@ class JsonTransactionalDriver implements StorageDriver {
       if (fs.existsSync(this.location)) {
         const parsed = JSON.parse(fs.readFileSync(this.location, 'utf-8'));
         if (parsed && Array.isArray(parsed.residents) && Array.isArray(parsed.users)) {
-          return parsed as DatabaseState;
+          return {
+            ...parsed,
+            recyclingBags: parsed.recyclingBags ?? structuredClone(INITIAL_RECYCLING_BAGS),
+            rewardConfig: parsed.rewardConfig ?? structuredClone(DEFAULT_REWARD_CONFIG),
+            unlockedMilestonesByResident: parsed.unlockedMilestonesByResident ?? { 'RES-1042': [3] },
+          } as DatabaseState;
         }
       }
     } catch {

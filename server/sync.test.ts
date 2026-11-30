@@ -21,6 +21,7 @@ async function startTestServer(dbPath: string): Promise<{
     baseUrl: `http://127.0.0.1:${addr.port}`,
     db,
     close: async () => {
+      server.closeAllConnections?.();
       await new Promise<void>((resolve) => server.close(() => resolve()));
       db.close();
     },
@@ -493,6 +494,157 @@ async function runAllTests() {
     }, /immutable/);
     rawDb.close();
 
+    // ---------------- TEST 10: Complete Recycling Performance, Purity, Streak & Reward Workflow ----------------
+    const res1042Before = await apiJson(srv.baseUrl, '/api/residents/RES-1042', { token: devAToken });
+    const walletBeforeBags = res1042Before.body.resident.walletBalance;
+
+    // 1. Worker sees bags without private wallet/reward fields
+    const workerBags = await apiJson(srv.baseUrl, '/api/bags', { token: workerToken });
+    assert.equal(workerBags.status, 200);
+    assert.ok(workerBags.body.bags.length >= 4);
+    assert.equal(workerBags.body.bags[0].rewardBreakdown, undefined);
+    assert.equal(workerBags.body.bags[0].rewardCreditedAmount, undefined);
+
+    // 2. Resident cannot submit bag for another resident, and pending bag does not alter wallet
+    const crossSubmit = await apiJson(srv.baseUrl, '/api/bags', {
+      method: 'POST',
+      token: devAToken,
+      body: { residentId: 'RES-1043', bagColor: 'blue', wasteCategory: 'plastic', submittedWeightKg: 2 },
+    });
+    assert.equal(crossSubmit.status, 403);
+
+    const sseB3 = listenSse(srv.baseUrl, devBToken);
+    await sseB3.waitForEvent('connected');
+
+    const bagCreate = await apiJson(srv.baseUrl, '/api/bags', {
+      method: 'POST',
+      token: devAToken,
+      headers: { 'Idempotency-Key': 'test10-bag-1' },
+      body: {
+        residentId: 'RES-1042',
+        bagColor: 'blue',
+        wasteCategory: 'plastic',
+        submittedWeightKg: 5.0,
+        kioskName: 'Indiranagar Test Kiosk',
+      },
+    });
+    assert.equal(bagCreate.status, 201);
+    const createdBagId = bagCreate.body.bag.id;
+
+    // Idempotent duplicate submission returns existing record cleanly
+    const bagDup = await apiJson(srv.baseUrl, '/api/bags', {
+      method: 'POST',
+      token: devAToken,
+      headers: { 'Idempotency-Key': 'test10-bag-1' },
+      body: {
+        residentId: 'RES-1042',
+        bagColor: 'blue',
+        wasteCategory: 'plastic',
+        submittedWeightKg: 5.0,
+      },
+    });
+    assert.equal(bagDup.status, 200);
+    assert.equal(bagDup.body.deduplicated, true);
+    assert.equal(bagDup.body.bag.id, createdBagId);
+
+    // Wallet untouched while bag is pending
+    const resAfterSubmit = await apiJson(srv.baseUrl, '/api/residents/RES-1042', { token: devBToken });
+    assert.equal(resAfterSubmit.body.resident.walletBalance, walletBeforeBags);
+
+    // 3. Worker verifies bag; tampered purityPct/rewardAmount fields must be ignored by server
+    const verifyRes = await apiJson(srv.baseUrl, `/api/bags/${createdBagId}/verify`, {
+      method: 'POST',
+      token: workerToken,
+      body: {
+        measuredWeightKg: 5.0,
+        acceptedWeightKg: 4.75,
+        rejectedWeightKg: 0.25,
+        wasteCategory: 'plastic',
+        notes: 'Scale check verified clean PET bottles',
+        purityPct: 12,
+        rewardAmount: 9999,
+      },
+    });
+    assert.equal(verifyRes.status, 200);
+    assert.equal(verifyRes.body.bag.purityPct, 95);
+    assert.equal(verifyRes.body.bag.purityCategory, 'Excellent');
+    // Seed RES-1042 already had cleanStreak 4; 5th consecutive clean bag unlocks milestone 5 (+₹25)
+    // ₹5 (bag) + 4.75*₹10 (47.5) + ₹2 (clean) + ₹25 (milestone 5) = ₹79.5
+    assert.equal(verifyRes.body.bag.rewardCreditedAmount, 79.5);
+    assert.equal(Number((verifyRes.body.newBalance - walletBeforeBags).toFixed(2)), 79.5);
+    await sseB3.waitForEvent('bag_verified');
+
+    // Device B confirms synced balance
+    const devBWallet = await apiJson(srv.baseUrl, '/api/residents/RES-1042', { token: devBToken });
+    assert.equal(devBWallet.body.resident.walletBalance, verifyRes.body.newBalance);
+
+    // 4. Reverification applies exact delta without duplicating bag/clean/streak bonuses
+    const reverifyRes = await apiJson(srv.baseUrl, `/api/bags/${createdBagId}/verify`, {
+      method: 'POST',
+      token: adminToken,
+      body: {
+        measuredWeightKg: 5.0,
+        acceptedWeightKg: 4.5,
+        rejectedWeightKg: 0.5,
+        wasteCategory: 'plastic',
+      },
+    });
+    assert.equal(reverifyRes.status, 200);
+    assert.equal(reverifyRes.body.bag.purityPct, 90);
+    // Reduced by 0.25 kg plastic = -₹2.50 delta
+    assert.equal(reverifyRes.body.bag.rewardCreditedAmount, 77);
+    assert.equal(Number((reverifyRes.body.newBalance - verifyRes.body.newBalance).toFixed(2)), -2.5);
+
+    // 5. Low-purity verified bag resets currentCleanStreak to 0, while saved milestones remain!
+    const lowBagCreate = await apiJson(srv.baseUrl, '/api/bags', {
+      method: 'POST',
+      token: devAToken,
+      body: { residentId: 'RES-1042', bagColor: 'blue', wasteCategory: 'paper', submittedWeightKg: 2.0 },
+    });
+    assert.equal(lowBagCreate.status, 201);
+    const lowVerify = await apiJson(srv.baseUrl, `/api/bags/${lowBagCreate.body.bag.id}/verify`, {
+      method: 'POST',
+      token: workerToken,
+      body: { measuredWeightKg: 2.0, acceptedWeightKg: 1.2, rejectedWeightKg: 0.8, wasteCategory: 'paper' },
+    });
+    assert.equal(lowVerify.status, 200);
+    assert.equal(lowVerify.body.bag.purityPct, 60);
+    assert.equal(lowVerify.body.bag.purityCategory, 'Average');
+
+    const bootAfterLow = await apiJson(srv.baseUrl, '/api/bootstrap', { token: devBToken });
+    assert.equal(bootAfterLow.body.data.residents.find((r: any) => r.id === 'RES-1042').cleanStreak, 0);
+    assert.ok(bootAfterLow.body.data.unlockedMilestonesByResident['RES-1042'].includes(5));
+
+    // 6. Rejecting pending seed bag BAG-2026-906 awards ₹0 and keeps streak unaffected
+    const rejectPendingRes = await apiJson(srv.baseUrl, '/api/bags/BAG-2026-906/verify', {
+      method: 'POST',
+      token: workerToken,
+      body: { rejectBag: true, notes: 'Mixed hazardous wet & glass shards' },
+    });
+    assert.equal(rejectPendingRes.status, 200);
+    assert.equal(rejectPendingRes.body.bag.status, 'rejected');
+    assert.equal(rejectPendingRes.body.bag.rewardCreditedAmount, 0);
+
+    // 7. Reward config role security & admin update + SSE broadcast
+    const workerCfgAttempt = await apiJson(srv.baseUrl, '/api/reward-config', {
+      method: 'PATCH',
+      token: workerToken,
+      body: { perVerifiedBagInr: 99 },
+    });
+    assert.equal(workerCfgAttempt.status, 403);
+
+    const adminCfgUpdate = await apiJson(srv.baseUrl, '/api/reward-config', {
+      method: 'PATCH',
+      token: adminToken,
+      body: { cleanThresholdPct: 88, perVerifiedBagInr: 8 },
+    });
+    assert.equal(adminCfgUpdate.status, 200);
+    assert.equal(adminCfgUpdate.body.config.cleanThresholdPct, 88);
+    assert.equal(adminCfgUpdate.body.config.perVerifiedBagInr, 8);
+    await sseB3.waitForEvent('reward_config_updated');
+    sseB3.close();
+    console.log('✅ Test 10 Passed: Complete bag purity, streak/milestones, delta reward, config & SSE sync verified');
+
     // 3. Logout on Device A does NOT log out Device B!
     await apiJson(srv.baseUrl, '/api/auth/logout', { method: 'POST', token: devAToken });
     const devAAfterLogout = await apiJson(srv.baseUrl, '/api/auth/me', { token: devAToken });
@@ -501,7 +653,7 @@ async function runAllTests() {
     assert.equal(devBAfterALogout.status, 200);
 
     console.log('✅ Test 9 Passed: Complaints lifecycle, DB ledger immutability triggers, and per-device logout verified\n');
-    console.log('🎉 ALL 9 MANDATORY MULTI-DEVICE & SECURITY TESTS PASSED!');
+    console.log('🎉 ALL 10 MANDATORY MULTI-DEVICE, SECURITY & RECYCLING PERFORMANCE TESTS PASSED!');
   } finally {
     await srv.close();
     fs.rmSync(tmpDir, { recursive: true, force: true });

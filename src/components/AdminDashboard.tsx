@@ -77,6 +77,8 @@ import type {
   PayoutRecord,
   PointsRuleConfig,
   RecyclingActivityType,
+  RecyclingBagRecord,
+  RecyclingRewardConfig,
   RecyclingVerificationRecord,
   RedeemableReward,
   ResidentProfile,
@@ -86,12 +88,13 @@ import type {
   WorkerProfile,
   WorkerRoleType,
 } from '../types';
+import { AdminRecyclingPerformanceTab } from './AdminRecyclingPerformanceTab';
 
 interface AdminDashboardProps {
   language: Language;
   darkMode: boolean;
-  activeSubTab?: 'overview' | 'payouts' | 'complaints' | 'residents' | 'workers' | 'gamification' | 'settings';
-  onSubTabChange?: (tab: 'overview' | 'payouts' | 'complaints' | 'residents' | 'workers' | 'gamification' | 'settings') => void;
+  activeSubTab?: 'overview' | 'payouts' | 'complaints' | 'residents' | 'workers' | 'gamification' | 'performance' | 'settings';
+  onSubTabChange?: (tab: 'overview' | 'payouts' | 'complaints' | 'residents' | 'workers' | 'gamification' | 'performance' | 'settings') => void;
 }
 
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({
@@ -101,10 +104,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   onSubTabChange,
 }) => {
   const t = TRANSLATIONS[language];
-  const [internalTab, setInternalTab] = useState<'overview' | 'payouts' | 'complaints' | 'residents' | 'workers' | 'gamification' | 'settings'>('overview');
-  const activeTab = externalSubTab || internalTab;
+  const [internalTab, setInternalTab] = useState<'overview' | 'payouts' | 'complaints' | 'residents' | 'workers' | 'gamification' | 'performance' | 'settings'>('overview');
+  const validTabs = ['overview', 'payouts', 'complaints', 'residents', 'workers', 'gamification', 'performance', 'settings'] as const;
+  const activeTab =
+    externalSubTab && (validTabs as readonly string[]).includes(externalSubTab)
+      ? externalSubTab
+      : internalTab;
 
-  const setActiveTab = (tab: 'overview' | 'payouts' | 'complaints' | 'residents' | 'workers' | 'gamification' | 'settings') => {
+  const setActiveTab = (tab: 'overview' | 'payouts' | 'complaints' | 'residents' | 'workers' | 'gamification' | 'performance' | 'settings') => {
     setInternalTab(tab);
     if (onSubTabChange) onSubTabChange(tab);
   };
@@ -119,6 +126,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [walletTransactions, setWalletTransactions] = useState<WalletTransactionRecord[]>(
     store.getWalletTransactions()
   );
+  const [recyclingBags, setRecyclingBags] = useState<RecyclingBagRecord[]>(() => store.getRecyclingBags());
+  const [rewardConfig, setRewardConfig] = useState<RecyclingRewardConfig>(() => store.getRewardConfig());
 
   // Admin Payout Review / Adjustment State
   const [payoutStatusFilter, setPayoutStatusFilter] = useState<'all' | WithdrawalStatus>('all');
@@ -341,6 +350,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       setVerifications(store.getVerifications());
       setRedemptions(store.getRedemptions());
       setAdminLeaderboard(store.getLeaderboard(adminLeaderboardPeriod));
+      setRecyclingBags(store.getRecyclingBags());
+      setRewardConfig(store.getRewardConfig());
     };
     syncLocal();
     store.syncWithBackend();
@@ -839,6 +850,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           >
             <Trophy className="h-4 w-4 text-amber-500" />
             <span>Points & Leaderboards</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('performance')}
+            className={`flex items-center gap-2 border-b-2 pb-3 transition-colors whitespace-nowrap ${
+              activeTab === 'performance'
+                ? 'border-[#2E7D32] text-[#2E7D32] dark:border-emerald-400 dark:text-emerald-400'
+                : 'border-transparent text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
+            }`}
+          >
+            <Award className="h-4 w-4 text-emerald-600" />
+            <span>Recycling Performance</span>
           </button>
 
           <button
@@ -2504,6 +2528,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </div>
           </section>
         </div>
+      )}
+
+      {/* ===================== TAB: RECYCLING PERFORMANCE & REWARD CONFIG ===================== */}
+      {activeTab === 'performance' && (
+        <AdminRecyclingPerformanceTab
+          residents={residents}
+          bags={recyclingBags}
+          payouts={payouts}
+          rewardConfig={rewardConfig}
+          privacyMaskEnabled={privacyMaskEnabled}
+          onShowToast={showToast}
+          onSaveRewardConfig={(updates) => store.updateRewardConfig(updates)}
+          onAuditBag={(bagId, params) => store.verifyRecyclingBag(bagId, params)}
+        />
       )}
 
       {/* ===================== TAB 5: DATA & SYSTEM SETTINGS ===================== */}

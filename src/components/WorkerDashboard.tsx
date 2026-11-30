@@ -53,16 +53,25 @@ import type {
   KioskRecord,
   Language,
   PointsRuleConfig,
+  RecyclingBagRecord,
+  RecyclingRewardConfig,
   ResidentProfile,
+  WasteMaterialCategory,
   WorkerProfile,
   WorkerRoleType,
 } from '../types';
+import {
+  calculateBagPurity,
+  classifyPurity,
+  WASTE_CATEGORIES,
+  WASTE_CATEGORY_LABELS,
+} from '../utils/recyclingPerformance';
 
 interface WorkerDashboardProps {
   language: Language;
   darkMode: boolean;
-  activeSubTab?: 'tasks' | 'kiosks' | 'earnings' | 'profile';
-  onSubTabChange?: (tab: 'tasks' | 'kiosks' | 'earnings' | 'profile') => void;
+  activeSubTab?: 'tasks' | 'bags' | 'kiosks' | 'earnings' | 'profile';
+  onSubTabChange?: (tab: 'tasks' | 'bags' | 'kiosks' | 'earnings' | 'profile') => void;
 }
 
 export const WorkerDashboard: React.FC<WorkerDashboardProps> = ({
@@ -75,10 +84,14 @@ export const WorkerDashboard: React.FC<WorkerDashboardProps> = ({
   const currentUser = authService.getCurrentUser();
   const workerId = currentUser?.id || 'EL-W-108';
 
-  const [internalTab, setInternalTab] = useState<'tasks' | 'kiosks' | 'earnings' | 'profile'>('tasks');
-  const activeTab = externalSubTab || internalTab;
+  const [internalTab, setInternalTab] = useState<'tasks' | 'bags' | 'kiosks' | 'earnings' | 'profile'>('tasks');
+  const validTabs = ['tasks', 'bags', 'kiosks', 'earnings', 'profile'] as const;
+  const activeTab =
+    externalSubTab && (validTabs as readonly string[]).includes(externalSubTab)
+      ? externalSubTab
+      : internalTab;
 
-  const setActiveTab = (tab: 'tasks' | 'kiosks' | 'earnings' | 'profile') => {
+  const setActiveTab = (tab: 'tasks' | 'bags' | 'kiosks' | 'earnings' | 'profile') => {
     setInternalTab(tab);
     if (onSubTabChange) onSubTabChange(tab);
   };
@@ -91,11 +104,24 @@ export const WorkerDashboard: React.FC<WorkerDashboardProps> = ({
     store.getComplaintsForWorker(workerId)
   );
   const [kiosks, setKiosks] = useState<KioskRecord[]>(store.getKiosks());
+  const [recyclingBags, setRecyclingBags] = useState<RecyclingBagRecord[]>(() => store.getRecyclingBags());
+  const [rewardConfig, setRewardConfig] = useState<RecyclingRewardConfig>(() => store.getRewardConfig());
+  const [bagQueueFilter, setBagQueueFilter] = useState<'all' | 'pending' | 'verified' | 'rejected'>('all');
   const [monthlyStipend, setMonthlyStipend] = useState<number>(workerProfile?.monthlyStipend || 6500);
   const [taskFilter, setTaskFilter] = useState<'all' | 'pending' | 'in_progress' | 'resolved'>('all');
 
   // Privacy Protection Mode (Masks sensitive resident and personal contact details)
   const [privacyMaskEnabled, setPrivacyMaskEnabled] = useState<boolean>(true);
+
+  // Bag Verification Modal state
+  const [verifyingBag, setVerifyingBag] = useState<RecyclingBagRecord | null>(null);
+  const [verifyCategory, setVerifyCategory] = useState<WasteMaterialCategory>('plastic');
+  const [verifyMeasuredKg, setVerifyMeasuredKg] = useState('');
+  const [verifyAcceptedKg, setVerifyAcceptedKg] = useState('');
+  const [verifyRejectedKg, setVerifyRejectedKg] = useState('');
+  const [verifyNotes, setVerifyNotes] = useState('');
+  const [verifyPhoto, setVerifyPhoto] = useState<string | null>(null);
+  const [verifyingSubmit, setVerifyingSubmit] = useState(false);
 
   // Update Status Modal
   const [selectedTask, setSelectedTask] = useState<Complaint | null>(null);
@@ -117,6 +143,8 @@ export const WorkerDashboard: React.FC<WorkerDashboardProps> = ({
       if (p?.monthlyStipend) setMonthlyStipend(p.monthlyStipend);
       setAssignedComplaints(store.getComplaintsForWorker(workerId));
       setKiosks(store.getKiosks());
+      setRecyclingBags(store.getRecyclingBags());
+      setRewardConfig(store.getRewardConfig());
     };
     syncLocal();
     store.syncWithBackend();
@@ -193,6 +221,56 @@ export const WorkerDashboard: React.FC<WorkerDashboardProps> = ({
     const svgProof = `data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="400" height="240" viewBox="0 0 400 240"><rect width="400" height="240" fill="%232e7d32"/><circle cx="200" cy="90" r="40" fill="%234caf50"/><path d="M185 90l10 10 20-20" stroke="white" stroke-width="6" fill="none" stroke-linecap="round"/><text x="200" y="160" font-family="sans-serif" font-size="16" fill="white" text-anchor="middle" font-weight="bold">Service Verified OK</text><text x="200" y="190" font-family="sans-serif" font-size="12" fill="%23c8e6c9" text-anchor="middle">Field Partner: ${workerProfile?.name || 'Ramesh Kumar'} · ${new Date().toLocaleDateString()}</text></svg>`;
     setProofPhotoData(svgProof);
   };
+
+  const openBagVerificationModal = (bag: RecyclingBagRecord) => {
+    const baseMeasured = bag.measuredWeightKg ?? bag.submittedWeightKg;
+    const baseAccepted = bag.acceptedWeightKg ?? baseMeasured;
+    const baseRejected = bag.rejectedWeightKg ?? Math.max(0, Number((baseMeasured - baseAccepted).toFixed(2)));
+    setVerifyingBag(bag);
+    setVerifyCategory(bag.wasteCategory);
+    setVerifyMeasuredKg(String(baseMeasured));
+    setVerifyAcceptedKg(String(baseAccepted));
+    setVerifyRejectedKg(String(baseRejected));
+    setVerifyNotes(bag.verificationNotes || '');
+    setVerifyPhoto(bag.verificationPhoto || null);
+  };
+
+  const handleSubmitBagVerification = async (rejectBag = false) => {
+    if (!verifyingBag || verifyingSubmit) return;
+    setVerifyingSubmit(true);
+    try {
+      const measured = Number(verifyMeasuredKg);
+      const accepted = Number(verifyAcceptedKg);
+      const rejected = Number(verifyRejectedKg);
+      const res = await store.verifyRecyclingBag(verifyingBag.id, {
+        measuredWeightKg: rejectBag ? 0 : measured,
+        acceptedWeightKg: rejectBag ? 0 : accepted,
+        rejectedWeightKg: rejectBag ? measured || verifyingBag.submittedWeightKg : rejected,
+        wasteCategory: verifyCategory,
+        notes: verifyNotes.trim() || undefined,
+        verificationPhoto: verifyPhoto || undefined,
+        rejectBag,
+      });
+      if (res.success && res.bag) {
+        setVerifyingBag(null);
+        showToast(
+          rejectBag
+            ? `Bag ${res.bag.id} marked Rejected (₹0 reward).`
+            : `Bag ${res.bag.id} verified at ${res.bag.purityPct?.toFixed(1)}% purity (${res.bag.purityCategory}).`
+        );
+      } else {
+        showToast(`⚠️ ${res.error || 'Bag verification failed.'}`);
+      }
+    } finally {
+      setVerifyingSubmit(false);
+    }
+  };
+
+  // Bag queue metrics
+  const pendingBagsCount = recyclingBags.filter((b) => b.status === 'pending').length;
+  const filteredBagsQueue = recyclingBags.filter((b) =>
+    bagQueueFilter === 'all' ? true : b.status === bagQueueFilter
+  );
 
   // Metrics
   const pendingTasksCount = assignedComplaints.filter((c) => c.status === 'pending').length;
@@ -346,6 +424,24 @@ export const WorkerDashboard: React.FC<WorkerDashboardProps> = ({
             {pendingTasksCount > 0 && (
               <span className="rounded-full bg-amber-500 px-2 py-0.5 text-[10px] font-bold text-white">
                 {pendingTasksCount}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('bags')}
+            className={`flex items-center gap-2 border-b-2 pb-3 transition-colors whitespace-nowrap ${
+              activeTab === 'bags'
+                ? 'border-[#2E7D32] text-[#2E7D32] dark:border-emerald-400 dark:text-emerald-400'
+                : 'border-transparent text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
+            }`}
+          >
+            <Scale className="h-4 w-4" />
+            <span>Bag Verification Queue</span>
+            {pendingBagsCount > 0 && (
+              <span className="rounded-full bg-blue-600 px-2 py-0.5 text-[10px] font-bold text-white">
+                {pendingBagsCount}
               </span>
             )}
           </button>
@@ -556,6 +652,141 @@ export const WorkerDashboard: React.FC<WorkerDashboardProps> = ({
                   )}
                 </div>
               ))}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* ===================== TAB 1B: BAG VERIFICATION QUEUE ===================== */}
+      {activeTab === 'bags' && (
+        <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2 className="font-display text-xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2">
+                <Scale className="h-5 w-5 text-[#2E7D32] dark:text-emerald-400" />
+                <span>Resident Bag Verification Queue ({filteredBagsQueue.length})</span>
+              </h2>
+              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                Weigh submitted bags, separate contaminated fraction, and confirm waste category. Purity % and resident rewards are computed automatically by the central server.
+              </p>
+            </div>
+
+            <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-1 text-xs font-semibold dark:border-slate-700 dark:bg-slate-800">
+              {(['all', 'pending', 'verified', 'rejected'] as const).map((st) => (
+                <button
+                  key={st}
+                  type="button"
+                  onClick={() => setBagQueueFilter(st)}
+                  className={`rounded-lg px-2.5 py-1 capitalize transition ${
+                    bagQueueFilter === st
+                      ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-900 dark:text-white'
+                      : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white'
+                  }`}
+                >
+                  {st}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {filteredBagsQueue.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-slate-200 py-10 text-center text-xs text-slate-500 dark:border-slate-700 dark:text-slate-400">
+              No bags in this filter queue.
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[760px] text-left text-xs">
+                <thead>
+                  <tr className="border-b border-slate-200 text-[11px] font-bold uppercase text-slate-500 dark:border-slate-800 dark:text-slate-400">
+                    <th className="py-2.5 pr-3">Bag ID &amp; Resident</th>
+                    <th className="px-3 py-2.5">Material &amp; Color</th>
+                    <th className="px-3 py-2.5 text-right">Est. Submitted</th>
+                    <th className="px-3 py-2.5 text-right">Verified Weights</th>
+                    <th className="px-3 py-2.5 text-right">Auto Purity</th>
+                    <th className="px-3 py-2.5">Status</th>
+                    <th className="py-2.5 pl-3 text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {filteredBagsQueue.map((bag) => (
+                    <tr key={bag.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                      <td className="py-3 pr-3">
+                        <p className="font-mono font-bold text-slate-900 dark:text-white">
+                          {bag.id}
+                        </p>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                          {bag.residentId} ·{' '}
+                          {privacyMaskEnabled
+                            ? `${bag.residentName.split(' ')[0]} •••`
+                            : bag.residentName}{' '}
+                          ({bag.ward})
+                        </p>
+                      </td>
+                      <td className="px-3 py-3">
+                        <span className="font-semibold text-slate-800 dark:text-slate-200">
+                          {WASTE_CATEGORY_LABELS[bag.wasteCategory]}
+                        </span>
+                        <span
+                          className={`ml-1.5 inline-block rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${
+                            bag.bagColor === 'green'
+                              ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                              : 'bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300'
+                          }`}
+                        >
+                          {bag.bagColor}
+                        </span>
+                        <p className="text-[10px] text-slate-400">{bag.kioskName}</p>
+                      </td>
+                      <td className="font-mono-num px-3 py-3 text-right text-slate-700 dark:text-slate-300">
+                        {bag.submittedWeightKg.toFixed(2)} kg
+                      </td>
+                      <td className="font-mono-num px-3 py-3 text-right text-slate-700 dark:text-slate-300">
+                        {bag.measuredWeightKg !== undefined ? (
+                          <span>
+                            {bag.measuredWeightKg.toFixed(2)} kg{' '}
+                            <span className="block text-[10px] text-slate-400">
+                              +{bag.acceptedWeightKg?.toFixed(2)} / -{bag.rejectedWeightKg?.toFixed(2)}
+                            </span>
+                          </span>
+                        ) : (
+                          <span className="text-slate-400">—</span>
+                        )}
+                      </td>
+                      <td className="px-3 py-3 text-right font-mono-num">
+                        {typeof bag.purityPct === 'number' ? (
+                          <span className="font-bold text-slate-900 dark:text-white">
+                            {bag.purityPct.toFixed(1)}% ({bag.purityCategory})
+                          </span>
+                        ) : (
+                          <span className="text-slate-400">Pending</span>
+                        )}
+                      </td>
+                      <td className="px-3 py-3">
+                        <span
+                          className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-bold capitalize ${
+                            bag.status === 'verified'
+                              ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                              : bag.status === 'pending'
+                                ? 'bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300'
+                                : 'bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300'
+                          }`}
+                        >
+                          {bag.status}
+                        </span>
+                      </td>
+                      <td className="py-3 pl-3 text-right">
+                        <button
+                          type="button"
+                          onClick={() => openBagVerificationModal(bag)}
+                          className="rounded-lg bg-[#2E7D32] px-3 py-1.5 text-[11px] font-bold text-white shadow-xs hover:bg-emerald-800"
+                        >
+                          {bag.status === 'pending' ? 'Verify & Weigh' : 'Edit Measurements'}
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           )}
         </section>
@@ -1050,6 +1281,195 @@ export const WorkerDashboard: React.FC<WorkerDashboardProps> = ({
           </div>
         </div>
       )}
+
+      {/* Verify & Weigh Bag Modal */}
+      {verifyingBag && (() => {
+        const mNum = Number(verifyMeasuredKg) || 0;
+        const aNum = Number(verifyAcceptedKg) || 0;
+        const previewPurity = mNum > 0 ? calculateBagPurity(aNum, mNum) : 0;
+        const previewCat = classifyPurity(previewPurity, rewardConfig);
+        const meetsClean = previewPurity >= rewardConfig.cleanThresholdPct;
+
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
+            <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-slate-900 max-h-[90vh] overflow-y-auto">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-3 dark:border-slate-800">
+                <div>
+                  <h3 className="font-display text-lg font-bold text-slate-900 dark:text-white">
+                    Verify Bag {verifyingBag.id}
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    {verifyingBag.residentId} · Submitted Est: {verifyingBag.submittedWeightKg.toFixed(2)} kg · {verifyingBag.kioskName}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setVerifyingBag(null)}
+                  className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-800"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+
+              <div className="mt-4 space-y-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
+                    Verified Waste Material Category
+                  </label>
+                  <select
+                    value={verifyCategory}
+                    onChange={(e) => setVerifyCategory(e.target.value as WasteMaterialCategory)}
+                    className="mt-1 block w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                  >
+                    {WASTE_CATEGORIES.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {WASTE_CATEGORY_LABELS[cat]}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2.5">
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300">
+                      Total Bag Weight (kg)
+                    </label>
+                    <input
+                      type="number"
+                      step="0.05"
+                      min="0.05"
+                      value={verifyMeasuredKg}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setVerifyMeasuredKg(val);
+                        const m = Number(val);
+                        const a = Number(verifyAcceptedKg);
+                        if (Number.isFinite(m) && Number.isFinite(a)) {
+                          setVerifyRejectedKg(String(Math.max(0, Number((m - a).toFixed(2)))));
+                        }
+                      }}
+                      className="mt-1 block w-full rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-sm font-mono text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300">
+                      Accepted Weight (kg)
+                    </label>
+                    <input
+                      type="number"
+                      step="0.05"
+                      min="0"
+                      value={verifyAcceptedKg}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setVerifyAcceptedKg(val);
+                        const m = Number(verifyMeasuredKg);
+                        const a = Number(val);
+                        if (Number.isFinite(m) && Number.isFinite(a)) {
+                          setVerifyRejectedKg(String(Math.max(0, Number((m - a).toFixed(2)))));
+                        }
+                      }}
+                      className="mt-1 block w-full rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-sm font-mono text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300">
+                      Contaminated (kg)
+                    </label>
+                    <input
+                      type="number"
+                      step="0.05"
+                      min="0"
+                      value={verifyRejectedKg}
+                      onChange={(e) => setVerifyRejectedKg(e.target.value)}
+                      className="mt-1 block w-full rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-sm font-mono text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                    />
+                  </div>
+                </div>
+
+                {/* Read-Only Auto-Calculated Purity Preview */}
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 dark:border-slate-700 dark:bg-slate-800/60">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-bold text-slate-700 dark:text-slate-200">
+                      Auto-Calculated Purity Preview (Read-Only)
+                    </span>
+                    <span className="font-mono-num text-base font-extrabold text-[#2E7D32] dark:text-emerald-400">
+                      {previewPurity.toFixed(1)}% · {previewCat}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                    Clean threshold: ≥{rewardConfig.cleanThresholdPct}% ({meetsClean ? 'Counts as Clean Bag' : 'Non-Clean Bag'}). Rewards &amp; wallet updates are locked and calculated exclusively by the server.
+                  </p>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
+                    Verification Notes (Optional)
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={verifyNotes}
+                    onChange={(e) => setVerifyNotes(e.target.value)}
+                    placeholder="e.g. Clean sorted PET bottles verified on scale"
+                    className="mt-1 block w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
+                    Scale / Verification Photo (Optional)
+                  </label>
+                  <label className="mt-1 inline-flex cursor-pointer items-center gap-2 rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
+                    <Camera className="h-4 w-4" />
+                    <span>{verifyPhoto ? 'Change Photo' : 'Attach Photo'}</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f) {
+                          const r = new FileReader();
+                          r.onloadend = () => setVerifyPhoto(r.result as string);
+                          r.readAsDataURL(f);
+                        }
+                      }}
+                    />
+                  </label>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
+                  <button
+                    type="button"
+                    disabled={verifyingSubmit}
+                    onClick={() => handleSubmitBagVerification(true)}
+                    className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-bold text-rose-700 hover:bg-rose-100 disabled:opacity-50 dark:border-rose-900 dark:bg-rose-950/50 dark:text-rose-300"
+                  >
+                    Reject Bag (₹0)
+                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setVerifyingBag(null)}
+                      className="rounded-xl border border-slate-200 px-3.5 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      disabled={verifyingSubmit}
+                      onClick={() => handleSubmitBagVerification(false)}
+                      className="rounded-xl bg-[#2E7D32] px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-emerald-800 disabled:opacity-50"
+                    >
+                      {verifyingSubmit ? 'Verifying…' : 'Confirm Verified Weights'}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
     </div>
   );

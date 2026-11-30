@@ -13,15 +13,24 @@ import type {
   PickupTask,
   PointsRuleConfig,
   RecyclingActivityType,
+  RecyclingBagRecord,
+  RecyclingRewardConfig,
   RecyclingVerificationRecord,
   RedeemableReward,
   ResidentProfile,
   RewardRedemption,
   UserRole,
   WalletTransactionRecord,
+  WasteMaterialCategory,
   WithdrawalStatus,
   WorkerProfile,
 } from '../src/types.js';
+import {
+  calculateBagPurity,
+  calculateBagReward,
+  classifyPurity,
+  computeResidentPerformance,
+} from '../src/utils/recyclingPerformance.js';
 import { eventHub } from './events.js';
 import {
   createStorageDriver,
@@ -52,6 +61,9 @@ export interface DatabaseSnapshot {
   redemptions: RewardRedemption[];
   payouts: PayoutRecord[];
   walletTransactions: WalletTransactionRecord[];
+  recyclingBags: RecyclingBagRecord[];
+  rewardConfig: RecyclingRewardConfig;
+  unlockedMilestonesByResident: Record<string, number[]>;
 }
 
 export interface SessionValidationResult {
@@ -396,11 +408,20 @@ export class BackendDatabase {
             redemptions: structuredClone(state.redemptions),
             payouts: structuredClone(state.payouts),
             walletTransactions: structuredClone(state.walletTransactions),
+            recyclingBags: structuredClone(state.recyclingBags),
+            rewardConfig: structuredClone(state.rewardConfig),
+            unlockedMilestonesByResident: structuredClone(state.unlockedMilestonesByResident),
           },
         };
       }
 
       if (user.role === 'worker') {
+        // Workers view bags without resident wallet/earnings PII
+        const workerScopedBags = state.recyclingBags.map((b) => ({
+          ...b,
+          rewardBreakdown: undefined,
+          rewardCreditedAmount: undefined,
+        }));
         return {
           result: {
             revision: state.revision,
@@ -420,6 +441,9 @@ export class BackendDatabase {
             redemptions: [],
             payouts: [],
             walletTransactions: [],
+            recyclingBags: workerScopedBags,
+            rewardConfig: structuredClone(state.rewardConfig),
+            unlockedMilestonesByResident: {},
           },
         };
       }
@@ -445,6 +469,11 @@ export class BackendDatabase {
           redemptions: state.redemptions.filter((r) => r.residentId === user.id),
           payouts: state.payouts.filter((p) => p.residentId === user.id),
           walletTransactions: state.walletTransactions.filter((t) => t.residentId === user.id),
+          recyclingBags: state.recyclingBags.filter((b) => b.residentId === user.id),
+          rewardConfig: structuredClone(state.rewardConfig),
+          unlockedMilestonesByResident: {
+            [user.id]: structuredClone(state.unlockedMilestonesByResident[user.id] || []),
+          },
         },
       };
     });
@@ -1425,6 +1454,486 @@ export class BackendDatabase {
     });
 
     return res.complaint;
+  }
+
+  // ==================== RECYCLING BAGS, VERIFICATION & PERFORMANCE REWARDS ====================
+
+  public getBagsForUser(user: AuthUser): RecyclingBagRecord[] {
+    return this.runTransaction((state) => {
+      if (user.role === 'admin') return { result: structuredClone(state.recyclingBags) };
+      if (user.role === 'worker') {
+        return {
+          result: state.recyclingBags.map((b) => ({
+            ...b,
+            rewardBreakdown: undefined,
+            rewardCreditedAmount: undefined,
+          })),
+        };
+      }
+      return { result: structuredClone(state.recyclingBags.filter((b) => b.residentId === user.id)) };
+    });
+  }
+
+  public submitRecyclingBag(params: {
+    residentId: string;
+    bagColor: 'green' | 'blue';
+    wasteCategory: WasteMaterialCategory;
+    submittedWeightKg: number;
+    kioskName?: string;
+    idempotencyKey?: string;
+  }): { success: boolean; bag?: RecyclingBagRecord; deduplicated?: boolean; error?: string } {
+    const weight = Number(Number(params.submittedWeightKg).toFixed(1));
+    if (!Number.isFinite(weight) || weight <= 0 || weight > 100) {
+      return { success: false, error: 'Submitted bag weight must be between 0.1 and 100 kg.' };
+    }
+    const now = new Date().toISOString();
+
+    const res = this.runTransaction((state) => {
+      if (params.idempotencyKey) {
+        const existing = state.recyclingBags.find((b) => b.idempotencyKey === params.idempotencyKey);
+        if (existing) {
+          return {
+            result: {
+              success: true as const,
+              deduplicated: true,
+              bag: structuredClone(existing),
+              revision: state.revision,
+            },
+          };
+        }
+      }
+
+      const resident = state.residents.find((r) => r.id === params.residentId);
+      if (!resident) return { result: { success: false as const, error: 'Resident not found.' } };
+
+      const bagId = `BAG-${Date.now().toString().slice(-6)}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
+      const newBag: RecyclingBagRecord = {
+        id: bagId,
+        residentId: resident.id,
+        residentName: resident.name,
+        ward: resident.ward,
+        kioskName: params.kioskName || 'Indiranagar 100ft Rd',
+        bagColor: params.bagColor || 'blue',
+        wasteCategory: params.wasteCategory || 'plastic',
+        submittedWeightKg: weight,
+        status: 'pending',
+        submittedAt: now,
+        idempotencyKey: params.idempotencyKey,
+      };
+      state.recyclingBags.unshift(newBag);
+
+      this.pushNotification(state, {
+        recipientRole: 'worker',
+        type: 'alert',
+        title: `New Bag awaiting verification: ${bagId}`,
+        message: `${resident.name} (${resident.ward}) submitted ${weight} kg (${params.wasteCategory}).`,
+        timestamp: now,
+        read: false,
+        linkId: bagId,
+      });
+
+      this.pushNotification(state, {
+        recipientRole: 'admin',
+        type: 'alert',
+        title: `Bag Submitted: ${bagId}`,
+        message: `${resident.name} submitted ${weight} kg of ${params.wasteCategory}.`,
+        timestamp: now,
+        read: false,
+        linkId: bagId,
+      });
+
+      state.revision += 1;
+      return {
+        mutate: true,
+        result: {
+          success: true as const,
+          deduplicated: false,
+          bag: structuredClone(newBag),
+          revision: state.revision,
+        },
+      };
+    });
+
+    if (res.success && !res.deduplicated && res.bag) {
+      eventHub.emitScopedEvent({
+        eventType: 'bag_submitted',
+        revision: res.revision,
+        ownerUserId: params.residentId,
+        notifyWorkers: true,
+        recordId: res.bag.id,
+        summary: `New recycling bag ${res.bag.id} submitted`,
+      });
+    }
+    return res;
+  }
+
+  /**
+   * Worker or Admin verifies/corrects a recycling bag.
+   * Purity, streak, and wallet rewards are strictly computed server-side from weights & Admin config.
+   * Prevents duplicate credits and adjusts wallet cleanly by delta if reverified or rejected.
+   */
+  public verifyRecyclingBag(params: {
+    bagId: string;
+    measuredWeightKg?: number;
+    acceptedWeightKg?: number;
+    rejectedWeightKg?: number;
+    wasteCategory?: WasteMaterialCategory;
+    notes?: string;
+    verificationPhoto?: string;
+    rejectBag?: boolean;
+    actorId: string;
+    actorName: string;
+    actorRole: UserRole;
+  }): {
+    success: boolean;
+    bag?: RecyclingBagRecord;
+    newBalance?: number;
+    error?: string;
+  } {
+    if (params.actorRole !== 'worker' && params.actorRole !== 'admin') {
+      return { success: false, error: 'Only workers or admins can verify bags.' };
+    }
+
+    const now = new Date().toISOString();
+    const res = this.runTransaction((state) => {
+      const bag = state.recyclingBags.find((b) => b.id === params.bagId);
+      if (!bag) return { result: { success: false as const, error: 'Recycling bag not found.' } };
+      const resident = state.residents.find((r) => r.id === bag.residentId);
+      if (!resident) return { result: { success: false as const, error: 'Resident not found.' } };
+
+      const prevCredited = Number(bag.rewardCreditedAmount ?? 0);
+      const wasVerified = bag.status === 'verified';
+      const prevAcceptedKg = Number(bag.acceptedWeightKg ?? 0);
+      const config = state.rewardConfig;
+
+      if (params.rejectBag) {
+        const measured = Number(
+          Number(params.measuredWeightKg ?? bag.measuredWeightKg ?? bag.submittedWeightKg).toFixed(1)
+        );
+        const rejWeight = Number(Number(params.rejectedWeightKg ?? measured).toFixed(1));
+        bag.status = 'rejected';
+        bag.measuredWeightKg = measured;
+        bag.acceptedWeightKg = 0;
+        bag.rejectedWeightKg = rejWeight;
+        bag.purityPct = 0;
+        bag.purityCategory = 'Poor';
+        bag.isCleanBag = false;
+        bag.verifiedAt = now;
+        bag.verifiedByWorkerId = params.actorId;
+        bag.verifiedByWorkerName = params.actorName;
+        bag.verificationNotes = params.notes?.trim() || 'Bag rejected due to heavy contamination.';
+        if (params.verificationPhoto) bag.verificationPhoto = params.verificationPhoto;
+        bag.rewardBreakdown = {
+          bagRewardInr: 0,
+          weightRewardInr: 0,
+          purityBonusInr: 0,
+          streakBonusInr: 0,
+          totalRewardInr: 0,
+        };
+        bag.rewardCreditedAmount = 0;
+
+        // Reverse any prior credit cleanly if correcting previously verified bag to rejected
+        if (prevCredited > 0) {
+          const prevBal = Number(resident.walletBalance);
+          const actualDeduct = Math.min(prevBal, prevCredited);
+          resident.walletBalance = Number((prevBal - actualDeduct).toFixed(2));
+          resident.lifetimeEarnings = Number(Math.max(0, resident.lifetimeEarnings - prevCredited).toFixed(2));
+          state.walletTransactions.unshift({
+            id: `TXN-REV-${Date.now().toString().slice(-6)}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`,
+            residentId: resident.id,
+            type: 'admin_adjustment',
+            amount: -actualDeduct,
+            previousBalance: prevBal,
+            resultingBalance: resident.walletBalance,
+            status: 'reversed',
+            referenceId: bag.id,
+            actorId: params.actorId,
+            actorRole: params.actorRole,
+            reason: `Bag ${bag.id} corrected to rejected: reversed ₹${prevCredited.toFixed(2)}`,
+            createdAt: now,
+            updatedAt: now,
+          });
+        }
+        if (wasVerified) {
+          resident.totalDeposits = Math.max(0, (resident.totalDeposits || 1) - 1);
+          resident.totalKgRecycled = Number(Math.max(0, (resident.totalKgRecycled || 0) - prevAcceptedKg).toFixed(1));
+        }
+
+        // Recompute chronological streak safely (rejected bags never affect streak)
+        const metrics = computeResidentPerformance({
+          bags: state.recyclingBags.filter((b) => b.residentId === resident.id),
+          config,
+          resident,
+          savedMilestones: state.unlockedMilestonesByResident[resident.id] || [],
+        });
+        resident.cleanStreak = metrics.currentCleanStreak;
+        state.unlockedMilestonesByResident[resident.id] = metrics.unlockedMilestones;
+        resident.version = (resident.version ?? 1) + 1;
+        resident.updatedAt = now;
+
+        this.pushNotification(state, {
+          recipientRole: 'resident',
+          recipientId: resident.id,
+          type: 'status_updated',
+          title: `Bag ${bag.id} Rejected`,
+          message: `${bag.verificationNotes} No reward issued.`,
+          timestamp: now,
+          read: false,
+          linkId: bag.id,
+        });
+
+        state.revision += 1;
+        return {
+          mutate: true,
+          result: {
+            success: true as const,
+            bag: structuredClone(bag),
+            newBalance: resident.walletBalance,
+            residentId: resident.id,
+            revision: state.revision,
+          },
+        };
+      }
+
+      // Standard verification flow
+      const measured = Number(Number(params.measuredWeightKg ?? bag.submittedWeightKg).toFixed(2));
+      const accepted = Number(Number(params.acceptedWeightKg ?? measured).toFixed(2));
+      const rejected =
+        params.rejectedWeightKg !== undefined
+          ? Number(Number(params.rejectedWeightKg).toFixed(2))
+          : Number(Math.max(0, measured - accepted).toFixed(2));
+
+      if (!Number.isFinite(measured) || measured <= 0) {
+        return { result: { success: false as const, error: 'Total measured weight must be > 0 kg.' } };
+      }
+      if (!Number.isFinite(accepted) || accepted < 0 || !Number.isFinite(rejected) || rejected < 0) {
+        return { result: { success: false as const, error: 'Accepted and rejected weights must be non-negative.' } };
+      }
+      if (accepted + rejected > measured + 0.15) {
+        return {
+          result: {
+            success: false as const,
+            error: `Accepted (${accepted} kg) + Rejected (${rejected} kg) cannot exceed Total Measured Weight (${measured} kg).`,
+          },
+        };
+      }
+
+      const category = params.wasteCategory || bag.wasteCategory;
+      const purityPct = calculateBagPurity(accepted, measured);
+      const purityCategory = classifyPurity(purityPct, config);
+      const isCleanBag = purityPct >= config.cleanThresholdPct;
+
+      bag.wasteCategory = category;
+      bag.measuredWeightKg = measured;
+      bag.acceptedWeightKg = accepted;
+      bag.rejectedWeightKg = rejected;
+      bag.purityPct = purityPct;
+      bag.purityCategory = purityCategory;
+      bag.isCleanBag = isCleanBag;
+      bag.status = 'verified';
+      if (!bag.verifiedAt) bag.verifiedAt = now;
+      bag.verifiedByWorkerId = params.actorId;
+      bag.verifiedByWorkerName = params.actorName;
+      bag.verificationNotes = params.notes?.trim() || bag.verificationNotes || 'Verified weight & segregation quality.';
+      if (params.verificationPhoto) bag.verificationPhoto = params.verificationPhoto;
+
+      // Compute chronological streak up to & including this verified bag.
+      // When reverifying an already-verified bag, exclude any milestone originally unlocked by THIS bag
+      // so we don't accidentally strip the bag's own milestone bonus on weight correction (and still
+      // revoke it cleanly if purity drops below the clean threshold).
+      const prevMilestoneOnBag = wasVerified ? bag.milestoneUnlocked : undefined;
+      const prevUnlocked = structuredClone(
+        (state.unlockedMilestonesByResident[resident.id] || []).filter(
+          (m) => m !== prevMilestoneOnBag
+        )
+      );
+      const perf = computeResidentPerformance({
+        bags: state.recyclingBags.filter((b) => b.residentId === resident.id),
+        config,
+        resident,
+        savedMilestones: prevUnlocked,
+      });
+
+      const { breakdown, milestoneUnlocked } = calculateBagReward({
+        acceptedWeightKg: accepted,
+        purityPct,
+        wasteCategory: category,
+        isCleanBag,
+        newCleanStreak: perf.currentCleanStreak,
+        alreadyUnlockedMilestones: prevUnlocked,
+        config,
+      });
+
+      bag.rewardBreakdown = breakdown;
+      bag.rewardCreditedAmount = breakdown.totalRewardInr;
+      bag.milestoneUnlocked = milestoneUnlocked;
+
+      // Apply exact delta to wallet (handles first verification OR reverification correction!)
+      const delta = Number((breakdown.totalRewardInr - prevCredited).toFixed(2));
+      const prevBal = Number(resident.walletBalance);
+      const nextBal = Number((prevBal + delta).toFixed(2));
+      if (nextBal < 0) {
+        return {
+          result: {
+            success: false as const,
+            error: 'Correction would result in negative resident wallet balance.',
+          },
+        };
+      }
+
+      resident.walletBalance = nextBal;
+      resident.lifetimeEarnings = Number(Math.max(0, resident.lifetimeEarnings + delta).toFixed(2));
+      resident.cleanStreak = perf.currentCleanStreak;
+      state.unlockedMilestonesByResident[resident.id] = perf.unlockedMilestones;
+
+      if (!wasVerified) {
+        resident.totalDeposits = (resident.totalDeposits || 0) + 1;
+        resident.totalKgRecycled = Number(((resident.totalKgRecycled || 0) + accepted).toFixed(1));
+      } else {
+        resident.totalKgRecycled = Number(
+          Math.max(0, (resident.totalKgRecycled || 0) - prevAcceptedKg + accepted).toFixed(1)
+        );
+      }
+
+      // Also award verified points proportionally (without breaking existing leaderboard structure)
+      if (!wasVerified && purityPct >= config.rewardEligibilityMinPurityPct && accepted > 0) {
+        const pts = Math.round(accepted * 10 + (isCleanBag ? 15 : 0));
+        resident.pointsWeekly = (resident.pointsWeekly || 0) + pts;
+        resident.pointsMonthly = (resident.pointsMonthly || 0) + pts;
+        resident.pointsAnnual = (resident.pointsAnnual || 0) + pts;
+        resident.pointsAllTime = (resident.pointsAllTime || 0) + pts;
+      }
+
+      resident.version = (resident.version ?? 1) + 1;
+      resident.updatedAt = now;
+
+      if (Math.abs(delta) >= 0.01) {
+        state.walletTransactions.unshift({
+          id: `TXN-BAG-${Date.now().toString().slice(-6)}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`,
+          residentId: resident.id,
+          type: wasVerified ? 'admin_adjustment' : 'deposit_credit',
+          amount: delta,
+          previousBalance: prevBal,
+          resultingBalance: nextBal,
+          status: 'completed',
+          referenceId: bag.id,
+          actorId: params.actorId,
+          actorRole: params.actorRole,
+          reason: wasVerified
+            ? `Reverification adjustment for ${bag.id} (${purityPct}% purity · ${accepted} kg ${category})`
+            : `Verified bag ${bag.id}: ${accepted} kg ${category} (${purityPct}% ${purityCategory})${milestoneUnlocked ? ` + ${milestoneUnlocked}-bag streak bonus` : ''}`,
+          createdAt: now,
+          updatedAt: now,
+        });
+      }
+
+      this.pushNotification(state, {
+        recipientRole: 'resident',
+        recipientId: resident.id,
+        type: 'payout_processed',
+        title: `Bag ${bag.id} Verified: ${purityPct}% Purity (${purityCategory})`,
+        message: `${accepted} kg ${category} verified by ${params.actorName}. Wallet credited ${delta >= 0 ? '+' : ''}₹${delta.toFixed(2)}.`,
+        timestamp: now,
+        read: false,
+        linkId: bag.id,
+      });
+
+      state.revision += 1;
+      return {
+        mutate: true,
+        result: {
+          success: true as const,
+          bag: structuredClone(bag),
+          newBalance: resident.walletBalance,
+          residentId: resident.id,
+          revision: state.revision,
+        },
+      };
+    });
+
+    if (res.success && res.bag && res.residentId) {
+      eventHub.emitScopedEvent({
+        eventType: 'bag_verified',
+        revision: res.revision,
+        ownerUserId: res.residentId,
+        notifyWorkers: true,
+        publicLeaderboardRefresh: true,
+        recordId: res.bag.id,
+        summary: `Bag ${res.bag.id} verified (${res.bag.purityPct}% purity)`,
+      });
+      eventHub.emitScopedEvent({
+        eventType: 'wallet_balance_updated',
+        revision: res.revision,
+        ownerUserId: res.residentId,
+        recordId: res.residentId,
+        summary: `Wallet updated to ₹${res.newBalance!.toFixed(2)}`,
+      });
+    }
+
+    return res;
+  }
+
+  public getRewardConfig(): RecyclingRewardConfig {
+    return this.runTransaction((s) => ({ result: structuredClone(s.rewardConfig) }));
+  }
+
+  public updateRewardConfig(
+    updates: Partial<RecyclingRewardConfig>,
+    actorId: string
+  ): { success: boolean; config?: RecyclingRewardConfig; error?: string } {
+    const now = new Date().toISOString();
+    const res = this.runTransaction((state) => {
+      const merged: RecyclingRewardConfig = {
+        ...state.rewardConfig,
+        ...updates,
+        categoryRatesInrPerKg: {
+          ...state.rewardConfig.categoryRatesInrPerKg,
+          ...(updates.categoryRatesInrPerKg || {}),
+        },
+        streakMilestoneBonuses: {
+          ...state.rewardConfig.streakMilestoneBonuses,
+          ...(updates.streakMilestoneBonuses || {}),
+        },
+        updatedAt: now,
+      };
+
+      if (
+        merged.cleanThresholdPct < 0 ||
+        merged.cleanThresholdPct > 100 ||
+        merged.excellentThresholdPct < merged.goodThresholdPct ||
+        merged.goodThresholdPct < merged.averageThresholdPct
+      ) {
+        return {
+          result: {
+            success: false as const,
+            error: 'Thresholds must satisfy 0 <= Average <= Good <= Excellent <= 100.',
+          },
+        };
+      }
+
+      if (merged.perVerifiedBagInr < 0 || merged.cleanBagBonusInr < 0) {
+        return { result: { success: false as const, error: 'Reward amounts cannot be negative.' } };
+      }
+
+      state.rewardConfig = merged;
+      state.revision += 1;
+      return {
+        mutate: true,
+        result: { success: true as const, config: structuredClone(merged), revision: state.revision },
+      };
+    });
+
+    if (res.success && res.config) {
+      eventHub.emitScopedEvent({
+        eventType: 'reward_config_updated',
+        revision: res.revision,
+        publicLeaderboardRefresh: true,
+        notifyWorkers: true,
+        recordId: actorId,
+        summary: 'Admin updated recycling reward rules & thresholds',
+      });
+    }
+    return res;
   }
 
   // ==================== KIOSKS, PICKUPS, FLAGGED BAGS ====================

@@ -4,12 +4,20 @@ import type {
   Complaint,
   PayoutRecord,
   PointsRuleConfig,
+  RecyclingBagRecord,
   RecyclingVerificationRecord,
   RedeemableReward,
   ResidentProfile,
   RewardRedemption,
+  WasteMaterialCategory,
   WorkerProfile,
-} from '../types';
+} from '../types.js';
+import {
+  calculateBagPurity,
+  calculateBagReward,
+  classifyPurity,
+  DEFAULT_REWARD_CONFIG,
+} from '../utils/recyclingPerformance.js';
 
 export const INITIAL_RESIDENTS: ResidentProfile[] = [
   {
@@ -731,3 +739,355 @@ export const INITIAL_PAYOUTS: PayoutRecord[] = [
     completedAt: '2026-11-18T10:30:05.000Z',
   },
 ];
+
+function seedVerifiedBag(params: {
+  id: string;
+  residentId: string;
+  residentName: string;
+  ward: string;
+  kioskName: string;
+  bagColor: 'green' | 'blue';
+  wasteCategory: WasteMaterialCategory;
+  measuredWeightKg: number;
+  acceptedWeightKg: number;
+  submittedAt: string;
+  verifiedAt: string;
+  streakAfter: number;
+  prevUnlocked: number[];
+  notes: string;
+}): RecyclingBagRecord {
+  const rejectedWeightKg = Number(Math.max(0, params.measuredWeightKg - params.acceptedWeightKg).toFixed(1));
+  const purityPct = calculateBagPurity(params.acceptedWeightKg, params.measuredWeightKg);
+  const isCleanBag = purityPct >= DEFAULT_REWARD_CONFIG.cleanThresholdPct;
+  const { breakdown, milestoneUnlocked } = calculateBagReward({
+    acceptedWeightKg: params.acceptedWeightKg,
+    purityPct,
+    wasteCategory: params.wasteCategory,
+    isCleanBag,
+    newCleanStreak: params.streakAfter,
+    alreadyUnlockedMilestones: params.prevUnlocked,
+    config: DEFAULT_REWARD_CONFIG,
+  });
+
+  return {
+    id: params.id,
+    residentId: params.residentId,
+    residentName: params.residentName,
+    ward: params.ward,
+    kioskName: params.kioskName,
+    bagColor: params.bagColor,
+    wasteCategory: params.wasteCategory,
+    submittedWeightKg: params.measuredWeightKg,
+    measuredWeightKg: params.measuredWeightKg,
+    acceptedWeightKg: params.acceptedWeightKg,
+    rejectedWeightKg,
+    purityPct,
+    purityCategory: classifyPurity(purityPct, DEFAULT_REWARD_CONFIG),
+    isCleanBag,
+    status: 'verified',
+    submittedAt: params.submittedAt,
+    verifiedAt: params.verifiedAt,
+    verifiedByWorkerId: 'EL-W-108',
+    verifiedByWorkerName: 'Ramesh Kumar',
+    verificationNotes: params.notes,
+    rewardBreakdown: breakdown,
+    rewardCreditedAmount: breakdown.totalRewardInr,
+    milestoneUnlocked,
+  };
+}
+
+export const INITIAL_RECYCLING_BAGS: RecyclingBagRecord[] = [
+  // Priya Sharma (RES-1042) - 8 verified bags spanning last 8 weeks (Sep–Nov 2026) + 1 pending bag
+  seedVerifiedBag({
+    id: 'BAG-2026-901',
+    residentId: 'RES-1042',
+    residentName: 'Priya Sharma',
+    ward: 'Ward 14 (Indiranagar)',
+    kioskName: 'Indiranagar 100ft Rd',
+    bagColor: 'green',
+    wasteCategory: 'other',
+    measuredWeightKg: 8.0,
+    acceptedWeightKg: 5.2,
+    submittedAt: '2026-09-25T09:00:00.000Z',
+    verifiedAt: '2026-09-25T11:10:00.000Z',
+    streakAfter: 0,
+    prevUnlocked: [],
+    notes: 'Multi-layer snack wrappers & dry foil caps mixed into wet organics.',
+  }),
+  seedVerifiedBag({
+    id: 'BAG-2026-902',
+    residentId: 'RES-1042',
+    residentName: 'Priya Sharma',
+    ward: 'Ward 14 (Indiranagar)',
+    kioskName: 'Indiranagar 100ft Rd',
+    bagColor: 'blue',
+    wasteCategory: 'paper',
+    measuredWeightKg: 10.0,
+    acceptedWeightKg: 7.6,
+    submittedAt: '2026-10-03T09:00:00.000Z',
+    verifiedAt: '2026-10-03T11:20:00.000Z',
+    streakAfter: 0,
+    prevUnlocked: [],
+    notes: 'Some damp paper & food-soiled cartons mixed in; 7.6 kg dry accepted.',
+  }),
+  seedVerifiedBag({
+    id: 'BAG-2026-903',
+    residentId: 'RES-1042',
+    residentName: 'Priya Sharma',
+    ward: 'Ward 14 (Indiranagar)',
+    kioskName: 'CMH Road Metro',
+    bagColor: 'blue',
+    wasteCategory: 'plastic',
+    measuredWeightKg: 9.0,
+    acceptedWeightKg: 8.1,
+    submittedAt: '2026-10-12T09:00:00.000Z',
+    verifiedAt: '2026-10-12T10:30:00.000Z',
+    streakAfter: 1,
+    prevUnlocked: [],
+    notes: 'Rinsed PET & HDPE bottles verified clean (90.0%).',
+  }),
+  seedVerifiedBag({
+    id: 'BAG-2026-904',
+    residentId: 'RES-1042',
+    residentName: 'Priya Sharma',
+    ward: 'Ward 14 (Indiranagar)',
+    kioskName: 'Indiranagar 100ft Rd',
+    bagColor: 'blue',
+    wasteCategory: 'paper',
+    measuredWeightKg: 12.0,
+    acceptedWeightKg: 10.2,
+    submittedAt: '2026-10-20T09:00:00.000Z',
+    verifiedAt: '2026-10-20T12:00:00.000Z',
+    streakAfter: 0,
+    prevUnlocked: [],
+    notes: '1.8 kg wet napkins mixed with dry newspapers; streak reset.',
+  }),
+  seedVerifiedBag({
+    id: 'BAG-2026-905',
+    residentId: 'RES-1042',
+    residentName: 'Priya Sharma',
+    ward: 'Ward 14 (Indiranagar)',
+    kioskName: 'CMH Road Metro',
+    bagColor: 'blue',
+    wasteCategory: 'cardboard',
+    measuredWeightKg: 10.0,
+    acceptedWeightKg: 9.1,
+    submittedAt: '2026-10-28T09:00:00.000Z',
+    verifiedAt: '2026-10-28T13:15:00.000Z',
+    streakAfter: 1,
+    prevUnlocked: [],
+    notes: 'Clean flattened corrugated boxes.',
+  }),
+  seedVerifiedBag({
+    id: 'BAG-2026-907',
+    residentId: 'RES-1042',
+    residentName: 'Priya Sharma',
+    ward: 'Ward 14 (Indiranagar)',
+    kioskName: 'Indiranagar 100ft Rd',
+    bagColor: 'blue',
+    wasteCategory: 'plastic',
+    measuredWeightKg: 8.0,
+    acceptedWeightKg: 7.4,
+    submittedAt: '2026-11-04T09:00:00.000Z',
+    verifiedAt: '2026-11-04T11:45:00.000Z',
+    streakAfter: 2,
+    prevUnlocked: [],
+    notes: 'Clean sorted packaging film & PET bottles.',
+  }),
+  seedVerifiedBag({
+    id: 'BAG-2026-908',
+    residentId: 'RES-1042',
+    residentName: 'Priya Sharma',
+    ward: 'Ward 14 (Indiranagar)',
+    kioskName: 'Indiranagar 100ft Rd',
+    bagColor: 'blue',
+    wasteCategory: 'metal',
+    measuredWeightKg: 15.0,
+    acceptedWeightKg: 14.4,
+    submittedAt: '2026-11-11T09:00:00.000Z',
+    verifiedAt: '2026-11-11T14:00:00.000Z',
+    streakAfter: 3,
+    prevUnlocked: [],
+    notes: 'Clean aluminium cans & tins — 3-bag streak unlocked!',
+  }),
+  seedVerifiedBag({
+    id: 'BAG-2026-909',
+    residentId: 'RES-1042',
+    residentName: 'Priya Sharma',
+    ward: 'Ward 14 (Indiranagar)',
+    kioskName: 'Indiranagar 100ft Rd',
+    bagColor: 'blue',
+    wasteCategory: 'glass',
+    measuredWeightKg: 12.0,
+    acceptedWeightKg: 11.5,
+    submittedAt: '2026-11-18T09:00:00.000Z',
+    verifiedAt: '2026-11-18T11:15:00.000Z',
+    streakAfter: 4,
+    prevUnlocked: [3],
+    notes: 'Intact clean glass jars & bottles.',
+  }),
+  {
+    id: 'BAG-2026-906',
+    residentId: 'RES-1042',
+    residentName: 'Priya Sharma',
+    ward: 'Ward 14 (Indiranagar)',
+    kioskName: 'Indiranagar 100ft Rd',
+    bagColor: 'blue',
+    wasteCategory: 'plastic',
+    submittedWeightKg: 3.6,
+    status: 'pending',
+    submittedAt: '2026-11-28T10:00:00.000Z',
+  },
+
+  // Rajesh Patel (RES-1043)
+  seedVerifiedBag({
+    id: 'BAG-2026-811',
+    residentId: 'RES-1043',
+    residentName: 'Rajesh Patel',
+    ward: 'Ward 14 (Indiranagar)',
+    kioskName: 'CMH Road Metro',
+    bagColor: 'blue',
+    wasteCategory: 'paper',
+    measuredWeightKg: 4.0,
+    acceptedWeightKg: 2.5,
+    submittedAt: '2026-10-18T09:00:00.000Z',
+    verifiedAt: '2026-10-18T11:00:00.000Z',
+    streakAfter: 0,
+    prevUnlocked: [],
+    notes: 'Mixed food wrappers in paper stack.',
+  }),
+  seedVerifiedBag({
+    id: 'BAG-2026-812',
+    residentId: 'RES-1043',
+    residentName: 'Rajesh Patel',
+    ward: 'Ward 14 (Indiranagar)',
+    kioskName: 'CMH Road Metro',
+    bagColor: 'blue',
+    wasteCategory: 'plastic',
+    measuredWeightKg: 3.5,
+    acceptedWeightKg: 3.2,
+    submittedAt: '2026-11-10T09:00:00.000Z',
+    verifiedAt: '2026-11-10T10:45:00.000Z',
+    streakAfter: 1,
+    prevUnlocked: [],
+    notes: 'Clean plastic bottles.',
+  }),
+
+  // Ananya Iyer (RES-1044)
+  seedVerifiedBag({
+    id: 'BAG-2026-821',
+    residentId: 'RES-1044',
+    residentName: 'Ananya Iyer',
+    ward: 'Ward 14 (Indiranagar)',
+    kioskName: 'Indiranagar 100ft Rd',
+    bagColor: 'blue',
+    wasteCategory: 'cardboard',
+    measuredWeightKg: 6.0,
+    acceptedWeightKg: 5.7,
+    submittedAt: '2026-10-25T09:00:00.000Z',
+    verifiedAt: '2026-10-25T11:00:00.000Z',
+    streakAfter: 1,
+    prevUnlocked: [],
+    notes: 'Dry clean cardboard boxes.',
+  }),
+  seedVerifiedBag({
+    id: 'BAG-2026-822',
+    residentId: 'RES-1044',
+    residentName: 'Ananya Iyer',
+    ward: 'Ward 14 (Indiranagar)',
+    kioskName: 'Indiranagar 100ft Rd',
+    bagColor: 'blue',
+    wasteCategory: 'metal',
+    measuredWeightKg: 4.5,
+    acceptedWeightKg: 4.4,
+    submittedAt: '2026-11-14T09:00:00.000Z',
+    verifiedAt: '2026-11-14T15:10:00.000Z',
+    streakAfter: 2,
+    prevUnlocked: [],
+    notes: 'Sorted clean metal cans.',
+  }),
+
+  // Vikram Malhotra (RES-1045)
+  seedVerifiedBag({
+    id: 'BAG-2026-831',
+    residentId: 'RES-1045',
+    residentName: 'Vikram Malhotra',
+    ward: 'Ward 14 (Indiranagar)',
+    kioskName: 'Indiranagar 100ft Rd',
+    bagColor: 'blue',
+    wasteCategory: 'other',
+    measuredWeightKg: 4.0,
+    acceptedWeightKg: 1.8,
+    submittedAt: '2026-11-05T09:00:00.000Z',
+    verifiedAt: '2026-11-05T13:00:00.000Z',
+    streakAfter: 0,
+    prevUnlocked: [],
+    notes: 'Heavy contamination; only 1.8 kg accepted.',
+  }),
+
+  // Sneha Reddy (RES-1046)
+  seedVerifiedBag({
+    id: 'BAG-2026-841',
+    residentId: 'RES-1046',
+    residentName: 'Sneha Reddy',
+    ward: 'Ward 15 (Domlur)',
+    kioskName: 'Domlur Flyover Market',
+    bagColor: 'blue',
+    wasteCategory: 'plastic',
+    measuredWeightKg: 5.5,
+    acceptedWeightKg: 5.4,
+    submittedAt: '2026-10-28T09:00:00.000Z',
+    verifiedAt: '2026-10-28T11:30:00.000Z',
+    streakAfter: 1,
+    prevUnlocked: [],
+    notes: 'Spotless sorted plastics.',
+  }),
+  seedVerifiedBag({
+    id: 'BAG-2026-842',
+    residentId: 'RES-1046',
+    residentName: 'Sneha Reddy',
+    ward: 'Ward 15 (Domlur)',
+    kioskName: 'Domlur Flyover Market',
+    bagColor: 'blue',
+    wasteCategory: 'metal',
+    measuredWeightKg: 4.0,
+    acceptedWeightKg: 3.9,
+    submittedAt: '2026-11-16T09:00:00.000Z',
+    verifiedAt: '2026-11-16T12:10:00.000Z',
+    streakAfter: 2,
+    prevUnlocked: [],
+    notes: 'Clean sorted aluminium & steel.',
+  }),
+];
+
+// Keep every seeded resident's wallet, lifetime earnings, recycled weight & streak
+// mathematically synchronized with INITIAL_RECYCLING_BAGS and INITIAL_PAYOUTS.
+for (const resident of INITIAL_RESIDENTS) {
+  const verifiedBags = INITIAL_RECYCLING_BAGS.filter(
+    (b) => b.residentId === resident.id && b.status === 'verified'
+  ).sort((a, b) => (a.verifiedAt || a.submittedAt).localeCompare(b.verifiedAt || b.submittedAt));
+
+  if (verifiedBags.length > 0) {
+    let earned = 0;
+    let kg = 0;
+    let streak = 0;
+    for (const bag of verifiedBags) {
+      earned += bag.rewardCreditedAmount || 0;
+      kg += bag.acceptedWeightKg || 0;
+      if ((bag.purityPct ?? 0) >= DEFAULT_REWARD_CONFIG.cleanThresholdPct) {
+        streak += 1;
+      } else {
+        streak = 0;
+      }
+    }
+    const completedWithdrawn = INITIAL_PAYOUTS.filter(
+      (p) => p.residentId === resident.id && p.status === 'completed'
+    ).reduce((s, p) => s + p.amount, 0);
+
+    resident.totalDeposits = verifiedBags.length;
+    resident.cleanStreak = streak;
+    resident.totalKgRecycled = Number(kg.toFixed(1));
+    resident.lifetimeEarnings = Number(earned.toFixed(2));
+    resident.walletBalance = Number(Math.max(0, earned - completedWithdrawn).toFixed(2));
+  }
+}

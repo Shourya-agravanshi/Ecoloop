@@ -411,6 +411,9 @@ export type SyncEventType =
   | 'task_status_updated'
   | 'kiosk_updated'
   | 'flagged_bag_updated'
+  | 'bag_submitted'
+  | 'bag_verified'
+  | 'reward_config_updated'
   | 'worker_updated'
   | 'notification_updated'
   | 'system_reset';
@@ -432,4 +435,120 @@ export interface SyncStateInfo {
   connected: boolean;
   lastSyncAt: string | null;
   mode: 'realtime' | 'polling' | 'offline';
+}
+
+// ==========================================
+// Complete Recycling Performance & Rewards
+// ==========================================
+
+export type WasteMaterialCategory =
+  | 'plastic'
+  | 'paper'
+  | 'cardboard'
+  | 'glass'
+  | 'metal'
+  | 'other';
+
+export type BagSubmissionStatus = 'pending' | 'verified' | 'rejected';
+
+export type PurityCategory = 'Excellent' | 'Good' | 'Average' | 'Poor';
+
+export interface RecyclingRewardConfig {
+  cleanThresholdPct: number;
+  excellentThresholdPct: number;
+  goodThresholdPct: number;
+  averageThresholdPct: number;
+  rewardEligibilityMinPurityPct: number;
+  perVerifiedBagInr: number;
+  categoryRatesInrPerKg: Record<WasteMaterialCategory, number>;
+  cleanBagBonusInr: number;
+  streakMilestoneBonuses: Record<number, number>;
+  consistencyMonthlyBagsTarget: number;
+  consistencyBonusInr: number;
+  updatedAt?: string;
+}
+
+export interface BagRewardBreakdown {
+  bagRewardInr: number;
+  weightRewardInr: number;
+  purityBonusInr: number;
+  streakBonusInr: number;
+  totalRewardInr: number;
+}
+
+export interface RecyclingBagRecord {
+  id: string;
+  residentId: string;
+  residentName: string;
+  ward: string;
+  kioskName: string;
+  bagColor: BagColor;
+  wasteCategory: WasteMaterialCategory;
+  submittedWeightKg: number;
+  measuredWeightKg?: number;
+  acceptedWeightKg?: number;
+  rejectedWeightKg?: number;
+  purityPct?: number;
+  purityCategory?: PurityCategory;
+  isCleanBag?: boolean;
+  status: BagSubmissionStatus;
+  submittedAt: string;
+  verifiedAt?: string;
+  verifiedByWorkerId?: string;
+  verifiedByWorkerName?: string;
+  verificationNotes?: string;
+  verificationPhoto?: string;
+  rewardBreakdown?: BagRewardBreakdown;
+  rewardCreditedAmount?: number;
+  milestoneUnlocked?: number;
+  idempotencyKey?: string;
+}
+
+export interface ResidentPerformanceMetrics {
+  // Purity
+  currentBagPurityPct: number;
+  currentBagPurityCategory: PurityCategory;
+  monthlyAveragePurityPct: number;
+  previousMonthAveragePurityPct: number;
+  overallAveragePurityPct: number;
+  purityDeltaPct: number;
+  overallPurityCategory: PurityCategory;
+
+  // Clean bag streak
+  currentCleanStreak: number;
+  longestCleanStreak: number;
+  totalCleanBags: number;
+  totalNonCleanBags: number;
+  cleanBagSuccessPct: number;
+  lastVerifiedCleanBagDate: string | null;
+  unlockedMilestones: number[];
+
+  // Bag counts
+  totalBagsSubmitted: number;
+  totalBagsVerified: number;
+  totalBagsRejected: number;
+  totalPendingBags: number;
+
+  // Weights
+  totalSubmittedWeightKg: number;
+  totalAcceptedWeightKg: number;
+  totalRejectedWeightKg: number;
+  monthlyRecycledWeightKg: number;
+  annualRecycledWeightKg: number;
+  lifetimeRecycledWeightKg: number;
+  categoryWeightsKg: Record<WasteMaterialCategory, number>;
+
+  // Earnings breakdown
+  bagBasedEarningsInr: number;
+  weightBasedEarningsInr: number;
+  purityBonusesInr: number;
+  streakBonusesInr: number;
+  pendingRewardsInr: number;
+  totalWithdrawnInr: number;
+  availableBalanceInr: number;
+  lifetimeEarningsInr: number;
+
+  // Chart series
+  purityTrend: Array<{ label: string; purityPct: number; targetPct: number; bagId: string }>;
+  monthlyWeightTrend: Array<{ month: string; acceptedKg: number; rejectedKg: number }>;
 }

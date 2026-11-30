@@ -659,6 +659,113 @@ export function createApp(db: BackendDatabase = defaultDb) {
     res.json({ success: true, bag: updated, revision: db.getRevision() });
   });
 
+  // ================= RECYCLING BAGS & REWARD CONFIGURATION =================
+  app.get('/api/bags', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    res.json({
+      success: true,
+      bags: db.getBagsForUser(req.user!),
+      revision: db.getRevision(),
+    });
+  });
+
+  app.post(
+    '/api/bags',
+    requireAuth,
+    requireRole('resident', 'admin'),
+    (req: AuthenticatedRequest, res: Response) => {
+      const requestedResidentId = req.body?.residentId ? String(req.body.residentId) : req.user!.id;
+      if (req.user!.role === 'resident' && requestedResidentId !== req.user!.id) {
+        return res.status(403).json({
+          success: false,
+          error: 'Residents may only submit bags for their own account.',
+        });
+      }
+
+      const idempotencyKey =
+        (req.headers['idempotency-key'] as string | undefined) || req.body?.idempotencyKey;
+
+      const result = db.submitRecyclingBag({
+        residentId: requestedResidentId,
+        bagColor: req.body?.bagColor === 'blue' ? 'blue' : 'green',
+        wasteCategory: req.body?.wasteCategory,
+        submittedWeightKg: Number(req.body?.submittedWeightKg),
+        kioskName: req.body?.kioskName ? String(req.body.kioskName) : undefined,
+        idempotencyKey,
+      });
+
+      if (!result.success) {
+        return res.status(400).json(result);
+      }
+
+      res.status(result.deduplicated ? 200 : 201).json({
+        ...result,
+        revision: db.getRevision(),
+      });
+    }
+  );
+
+  app.post(
+    '/api/bags/:id/verify',
+    requireAuth,
+    requireRole('worker', 'admin'),
+    (req: AuthenticatedRequest, res: Response) => {
+      // Workers and callers cannot override purityPct, reward amounts, or wallet balances;
+      // only physical weight & material inputs are forwarded to the server calculator.
+      const body = req.body || {};
+      const result = db.verifyRecyclingBag({
+        bagId: req.params.id,
+        measuredWeightKg:
+          body.measuredWeightKg !== undefined ? Number(body.measuredWeightKg) : undefined,
+        acceptedWeightKg:
+          body.acceptedWeightKg !== undefined ? Number(body.acceptedWeightKg) : undefined,
+        rejectedWeightKg:
+          body.rejectedWeightKg !== undefined ? Number(body.rejectedWeightKg) : undefined,
+        wasteCategory: body.wasteCategory,
+        notes: typeof body.notes === 'string' ? body.notes : undefined,
+        verificationPhoto:
+          typeof body.verificationPhoto === 'string' ? body.verificationPhoto : undefined,
+        rejectBag: Boolean(body.rejectBag),
+        actorId: req.user!.id,
+        actorName: req.user!.name,
+        actorRole: req.user!.role,
+      });
+
+      if (!result.success) {
+        const status = result.error?.includes('not found') ? 404 : 400;
+        return res.status(status).json(result);
+      }
+
+      res.json({
+        ...result,
+        revision: db.getRevision(),
+      });
+    }
+  );
+
+  app.get('/api/reward-config', requireAuth, (_req: AuthenticatedRequest, res: Response) => {
+    res.json({
+      success: true,
+      rewardConfig: db.getRewardConfig(),
+      revision: db.getRevision(),
+    });
+  });
+
+  app.patch(
+    '/api/reward-config',
+    requireAuth,
+    requireRole('admin'),
+    (req: AuthenticatedRequest, res: Response) => {
+      const result = db.updateRewardConfig(req.body || {}, req.user!.id);
+      if (!result.success) {
+        return res.status(400).json(result);
+      }
+      res.json({
+        ...result,
+        revision: db.getRevision(),
+      });
+    }
+  );
+
   // ================= GAMIFICATION: POINTS, VERIFICATIONS, CERTIFICATES, REWARDS =================
   app.patch('/api/points-config/:activity', requireAuth, requireRole('admin'), (req: AuthenticatedRequest, res: Response) => {
     const pointsPerUnit = Number(req.body?.pointsPerUnit);

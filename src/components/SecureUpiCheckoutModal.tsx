@@ -332,11 +332,10 @@ export const SecureUpiCheckoutModal: React.FC<SecureUpiCheckoutModalProps> = ({
                       key={app.id}
                       type="button"
                       onClick={() => handleSelectApp(app)}
-                      className={`py-2 px-1 text-center rounded-xl border text-xs font-bold transition flex flex-col items-center gap-1 ${
-                        selectedApp === app.id
+                      className={`py-2 px-1 text-center rounded-xl border text-xs font-bold transition flex flex-col items-center gap-1 ${selectedApp === app.id
                           ? 'border-[#2E7D32] bg-emerald-50/60 text-[#2E7D32] dark:border-emerald-500 dark:bg-emerald-950/40 dark:text-emerald-300 ring-2 ring-emerald-500/20'
                           : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-850 dark:text-slate-300'
-                      }`}
+                        }`}
                     >
                       <div className={`w-3 h-3 rounded-full ${app.iconBg}`} />
                       <span className="text-[10px] truncate max-w-full">{app.name}</span>
@@ -645,9 +644,8 @@ export const SecureUpiCheckoutModal: React.FC<SecureUpiCheckoutModalProps> = ({
                   ₹{confirmedPayout.amount.toFixed(2)}
                 </p>
                 <span
-                  className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold ${
-                    STATUS_BADGE_MAP[confirmedPayout.status]?.style || STATUS_BADGE_MAP.pending.style
-                  }`}
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold ${STATUS_BADGE_MAP[confirmedPayout.status]?.style || STATUS_BADGE_MAP.pending.style
+                    }`}
                 >
                   {STATUS_BADGE_MAP[confirmedPayout.status]?.label || confirmedPayout.status}
                 </span>

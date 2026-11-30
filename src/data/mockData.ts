@@ -9,7 +9,7 @@ import type {
   SampleBagScenario,
   WeeklyPurityPoint,
   WorkerWeeklyPoint,
-} from '../types';
+} from '../types.js';
 
 export const SAMPLE_RATES = {
   blue: 12, // Rs/kg sample rate

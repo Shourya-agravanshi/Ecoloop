@@ -49,7 +49,6 @@ import {
 } from 'recharts';
 import {
   calculateResidentPurityStats,
-  getPurityBand,
   RESIDENT_PURITY_ISSUES,
 } from '../data/mockData';
 import { TRANSLATIONS } from '../i18n';
@@ -68,15 +67,24 @@ import type {
   LeaderboardPeriod,
   PayoutRecord,
   PointsRuleConfig,
+  RecyclingBagRecord,
+  RecyclingRewardConfig,
   RedeemableReward,
   ResidentProfile,
   RewardRedemption,
   SyncStateInfo,
   WalletTransactionRecord,
+  WasteMaterialCategory,
   WithdrawalStatus,
 } from '../types';
+import {
+  computeResidentPerformance,
+  WASTE_CATEGORIES,
+  WASTE_CATEGORY_LABELS,
+} from '../utils/recyclingPerformance';
 import { Leaderboard } from './Leaderboard';
 import { CertificatesModal } from './CertificatesModal';
+import { MyRecyclingPerformance } from './MyRecyclingPerformance';
 import { RewardsStoreModal } from './RewardsStoreModal';
 import { SecureUpiCheckoutModal, type WithdrawalSubmitResult } from './SecureUpiCheckoutModal';
 
@@ -153,6 +161,15 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
   const [walletTransactions, setWalletTransactions] = useState<WalletTransactionRecord[]>(
     () => store.getWalletTransactions(residentId)
   );
+  const [recyclingBags, setRecyclingBags] = useState<RecyclingBagRecord[]>(
+    () => store.getRecyclingBags(residentId)
+  );
+  const [rewardConfig, setRewardConfig] = useState<RecyclingRewardConfig>(
+    () => store.getRewardConfig()
+  );
+  const [unlockedMilestones, setUnlockedMilestones] = useState<number[]>(
+    () => store.getUnlockedMilestones(residentId)
+  );
   const [syncState, setSyncState] = useState<SyncStateInfo>(() => store.getSyncState());
 
   // Derived balances straight from centralized server profile (NO local overrides!)
@@ -180,8 +197,6 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
   const [certificatesModalOpen, setCertificatesModalOpen] = useState(false);
   const [rewardsModalOpen, setRewardsModalOpen] = useState(false);
 
-  const [bagFilter, setBagFilter] = useState<'all' | BagColor>('all');
-
   // UPI Modal state
   const [upiModalOpen, setUpiModalOpen] = useState(false);
   const [upiId, setUpiId] = useState('priya.sharma@okicici');
@@ -206,6 +221,14 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
   const [editApartment, setEditApartment] = useState(profile.apartment);
   const [savingProfile, setSavingProfile] = useState(false);
 
+  // Submit Recycling Bag Modal state
+  const [submitBagModalOpen, setSubmitBagModalOpen] = useState(false);
+  const [bagFormColor, setBagFormColor] = useState<BagColor>('blue');
+  const [bagFormCategory, setBagFormCategory] = useState<WasteMaterialCategory>('plastic');
+  const [bagFormWeight, setBagFormWeight] = useState('3.5');
+  const [bagFormKiosk, setBagFormKiosk] = useState('Indiranagar Metro Smart Kiosk');
+  const [submittingBag, setSubmittingBag] = useState(false);
+
   // Toast feedback
   const [feedbackToast, setFeedbackToast] = useState<string | null>(null);
   const showToast = (msg: string) => {
@@ -226,6 +249,9 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
       setRewards(store.getRedeemableRewards());
       setRedemptions(store.getRedemptions(residentId));
       setPointsConfig(store.getPointsConfig());
+      setRecyclingBags(store.getRecyclingBags(residentId));
+      setRewardConfig(store.getRewardConfig());
+      setUnlockedMilestones(store.getUnlockedMilestones(residentId));
       setSyncState(store.getSyncState());
     };
 
@@ -361,13 +387,76 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
   };
 
   const purityStats = calculateResidentPurityStats(residentId);
+  const perf = computeResidentPerformance({
+    bags: recyclingBags,
+    config: rewardConfig,
+    resident: profile,
+    payouts,
+    savedMilestones: unlockedMilestones,
+  });
+
+  const handleSubmitBag = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const weight = Number(bagFormWeight);
+    if (!Number.isFinite(weight) || weight <= 0 || submittingBag) return;
+    setSubmittingBag(true);
+    try {
+      const res = await store.submitRecyclingBag({
+        residentId,
+        bagColor: bagFormColor,
+        wasteCategory: bagFormCategory,
+        submittedWeightKg: weight,
+        kioskName: bagFormKiosk.trim() || 'Indiranagar Smart Kiosk',
+      });
+      if (res.success && res.bag) {
+        setSubmitBagModalOpen(false);
+        showToast(`Bag ${res.bag.id} submitted (${weight.toFixed(1)} kg ${WASTE_CATEGORY_LABELS[bagFormCategory]}) · Pending worker verification`);
+      } else {
+        showToast(`⚠️ ${res.error || 'Failed to submit recycling bag.'}`);
+      }
+    } finally {
+      setSubmittingBag(false);
+    }
+  };
+
   const displayTotalKg =
-    profile.id === 'RES-1042' ? computedTotalKg : profile.totalKgRecycled || 0;
+    perf.totalAcceptedWeightKg > 0
+      ? Number(perf.totalAcceptedWeightKg.toFixed(1))
+      : profile.id === 'RES-1042'
+        ? computedTotalKg
+        : profile.totalKgRecycled || 0;
+  const displayAvgPurityPct =
+    perf.totalBagsVerified > 0 ? perf.overallAveragePurityPct : purityStats.averagePurityPct;
+  const displayCleanStreak =
+    perf.totalBagsVerified > 0 ? perf.currentCleanStreak : profile.cleanStreak;
+  const displayLifetimeEarnings =
+    perf.totalBagsVerified > 0 ? perf.lifetimeEarningsInr : lifetimeEarnings;
   const computedCo2SavedKg = Number((displayTotalKg * 0.8).toFixed(1));
 
-  const filteredDeposits = purityStats.deposits.filter((d) =>
-    bagFilter === 'all' ? true : d.bagColor === bagFilter
-  );
+  // Unify 8-week purity chart & low-purity diagnostic feedback directly with real verified recyclingBags
+  const weeklyPuritySeries =
+    perf.purityTrend.length > 0
+      ? perf.purityTrend.slice(-8).map((pt, idx) => ({
+          week: `Wk ${idx + 1}`,
+          weekHi: `सप्ताह ${idx + 1}`,
+          purity: pt.purityPct,
+          target: pt.targetPct,
+        }))
+      : purityStats.weeklyPurity;
+
+  const latestChartPurityPct =
+    weeklyPuritySeries.length > 0
+      ? weeklyPuritySeries[weeklyPuritySeries.length - 1].purity
+      : displayAvgPurityPct;
+
+  const realLowPurityBags = recyclingBags
+    .filter(
+      (b) =>
+        b.status === 'verified' &&
+        ((b.purityPct ?? 100) < rewardConfig.cleanThresholdPct || (b.rejectedWeightKg ?? 0) > 0)
+    )
+    .sort((a, b) => (b.verifiedAt || b.submittedAt).localeCompare(a.verifiedAt || a.submittedAt))
+    .slice(0, 3);
 
   const filteredComplaints = complaints.filter((c) => {
     if (complaintStatusFilter === 'all') return true;
@@ -403,7 +492,7 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
             {language === 'hi' ? `नमस्ते, ${profile.name}` : `Namaste, ${profile.name}`}
           </h1>
           <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-            {profile.address} · Clean Bag Streak: <span className="font-bold text-[#2E7D32] dark:text-emerald-400">{profile.cleanStreak} bags</span>
+            {profile.address} · Clean Bag Streak: <span className="font-bold text-[#2E7D32] dark:text-emerald-400">{displayCleanStreak} bags</span>
           </p>
         </div>
 
@@ -428,6 +517,16 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
                   ? `Auto Sync · Rev #${syncState.revision}`
                   : 'Reconnecting…'}
             </span>
+          </button>
+
+          {/* Submit Recycling Bag Button */}
+          <button
+            type="button"
+            onClick={() => setSubmitBagModalOpen(true)}
+            className="inline-flex items-center gap-2 rounded-xl bg-emerald-700 px-4 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-emerald-800"
+          >
+            <Plus className="h-4 w-4" />
+            <span>Submit Recycling Bag</span>
           </button>
 
           {/* Submit Request Button */}
@@ -563,10 +662,10 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
                 <div>
                   <p className="text-xs text-emerald-100">{t.lifetimeEarnings}</p>
                   <p className="font-mono-num text-lg font-bold">
-                    ₹{lifetimeEarnings.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    ₹{displayLifetimeEarnings.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                   </p>
                   <p className="text-[10px] text-emerald-100/90 font-medium">
-                    84.2 kg Green (@ ₹3) + 58.6 kg Blue (@ ₹12)
+                    {perf.totalBagsVerified} verified bags · {perf.totalAcceptedWeightKg.toFixed(1)} kg accepted · Pending est: ₹{perf.pendingRewardsInr.toFixed(0)}
                   </p>
                 </div>
                 <button
@@ -591,10 +690,12 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
                 </div>
                 <div className="mt-3">
                   <p className="font-mono-num text-3xl font-bold text-slate-900 dark:text-white">
-                    {profile.id === 'RES-1042' ? computedTotalKg : (profile.totalKgRecycled || computedTotalKg)} kg
+                    {displayTotalKg} kg
                   </p>
                   <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                    {greenKg} kg Green · {blueKg} kg Blue (={computedTotalKg} kg)
+                    {perf.totalBagsVerified > 0
+                      ? `${perf.totalAcceptedWeightKg.toFixed(1)} kg accepted · ${perf.totalRejectedWeightKg.toFixed(1)} kg contaminated`
+                      : `${greenKg} kg Green · ${blueKg} kg Blue (=${computedTotalKg} kg)`}
                   </p>
                 </div>
               </div>
@@ -606,18 +707,20 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
                 </div>
                 <div className="mt-3">
                   <p className="font-mono-num text-3xl font-bold text-slate-900 dark:text-white">
-                    {purityStats.averagePurityPct.toFixed(1)}%
+                    {displayAvgPurityPct.toFixed(1)}%
                   </p>
                   <p
                     className={`mt-1 text-xs font-medium ${
-                      purityStats.averagePurityPct >= 90
+                      displayAvgPurityPct >= rewardConfig.excellentThresholdPct
                         ? 'text-[#2E7D32] dark:text-emerald-400'
-                        : purityStats.averagePurityPct >= 60
+                        : displayAvgPurityPct >= rewardConfig.averageThresholdPct
                         ? 'text-amber-700 dark:text-amber-400'
                         : 'text-rose-600 dark:text-rose-400'
                     }`}
                   >
-                    {purityStats.payoutBandSummary}
+                    {perf.totalBagsVerified > 0
+                      ? `Weight-based avg · ${perf.totalCleanBags}/${perf.totalBagsVerified} clean bags`
+                      : purityStats.payoutBandSummary}
                   </p>
                 </div>
               </div>
@@ -629,10 +732,10 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
                 </div>
                 <div className="mt-3">
                   <p className="font-mono-num text-3xl font-bold text-slate-900 dark:text-white">
-                    {profile.cleanStreak}
+                    {displayCleanStreak}
                   </p>
                   <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                    {t.streakUnit} (90%+ purity)
+                    {t.streakUnit} ({rewardConfig.cleanThresholdPct}%+ purity · Best: {perf.longestCleanStreak})
                   </p>
                 </div>
               </div>
@@ -700,7 +803,17 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
             </div>
           </div>
 
-          {/* Middle Row: 8-Week Purity Chart + Why Was My Purity Low? */}
+          {/* Dedicated My Recycling Performance Section */}
+          <MyRecyclingPerformance
+            perf={perf}
+            bags={recyclingBags}
+            config={rewardConfig}
+            reservedBalance={reservedBalance}
+            darkMode={darkMode}
+            onOpenSubmitBag={() => setSubmitBagModalOpen(true)}
+          />
+
+          {/* Middle Row: Verified Purity Progression (Last 8 Bags/Weeks) + Low-Purity Diagnostics */}
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
             <section className="rounded-2xl border border-slate-200 bg-white p-6 lg:col-span-7 dark:border-slate-800 dark:bg-slate-900">
               <div className="mb-5 flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
@@ -709,18 +822,18 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
                     {t.purityChartTitle}
                   </h2>
                   <p className="text-sm text-slate-500 dark:text-slate-400">
-                    {t.purityChartSub}
+                    Synced with verified bag history (Clean ≥{rewardConfig.cleanThresholdPct}%)
                   </p>
                 </div>
                 <span className="font-mono-num text-sm font-semibold text-[#2E7D32] dark:text-emerald-400">
-                  Week {purityStats.weeklyPurity.length}: {purityStats.latestWeekPurityPct}%
+                  Wk {weeklyPuritySeries.length}: {latestChartPurityPct.toFixed(1)}% (Avg {displayAvgPurityPct.toFixed(1)}%)
                 </span>
               </div>
 
               <div className="h-72 w-full">
                 <ResponsiveContainer width="100%" height="100%">
                   <LineChart
-                    data={purityStats.weeklyPurity}
+                    data={weeklyPuritySeries}
                     margin={{ top: 10, right: 16, left: -12, bottom: 0 }}
                   >
                     <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} vertical={false} />
@@ -748,11 +861,11 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
                       formatter={(v) => [`${v}%`, 'Purity']}
                     />
                     <ReferenceLine
-                      y={90}
+                      y={rewardConfig.cleanThresholdPct}
                       stroke="#2E7D32"
                       strokeDasharray="4 4"
                       label={{
-                        value: '90% Full Reward',
+                        value: `${rewardConfig.cleanThresholdPct}% Clean Bonus`,
                         position: 'insideTopLeft',
                         fill: darkMode ? '#4ade80' : '#2E7D32',
                         fontSize: 11,
@@ -771,7 +884,7 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
               </div>
             </section>
 
-            {/* Why Was My Purity Low Feedback */}
+            {/* Why Was My Purity Low Feedback (Live from verified contaminated bags) */}
             <section className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-6 lg:col-span-5 dark:border-slate-800 dark:bg-slate-900">
               <div>
                 <div className="flex items-center gap-2">
@@ -781,180 +894,98 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
                   </h2>
                 </div>
                 <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                  {t.whyLowSub}
+                  Worker verification notes from your bags with rejected/contaminated fractions
                 </p>
 
                 <div className="mt-4 space-y-3">
-                  {RESIDENT_PURITY_ISSUES.map((issue) => (
-                    <div
-                      key={issue.id}
-                      className="rounded-xl border border-amber-200 bg-amber-50/60 p-4 dark:border-amber-900/60 dark:bg-amber-950/30"
-                    >
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="font-semibold text-slate-500 dark:text-slate-400">
-                          {issue.depositDate}
-                        </span>
-                        <span className="font-mono-num font-bold text-amber-700 dark:text-amber-300">
-                          -{issue.purityDropPct}% purity
-                        </span>
+                  {realLowPurityBags.length > 0 ? (
+                    realLowPurityBags.map((bag) => {
+                      const pct = bag.purityPct ?? 100;
+                      const loss = Number((100 - pct).toFixed(1));
+                      return (
+                        <div
+                          key={bag.id}
+                          className="rounded-xl border border-amber-200 bg-amber-50/60 p-4 dark:border-amber-900/60 dark:bg-amber-950/30"
+                        >
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="font-semibold text-slate-500 dark:text-slate-400">
+                              {new Date(bag.verifiedAt || bag.submittedAt).toLocaleDateString('en-IN')} · {bag.id}
+                            </span>
+                            <span className="font-mono-num font-bold text-amber-700 dark:text-amber-300">
+                              -{loss}% ({pct.toFixed(1)}% purity)
+                            </span>
+                          </div>
+                          <p className="mt-1.5 text-xs font-bold text-slate-800 dark:text-slate-200">
+                            {WASTE_CATEGORY_LABELS[bag.wasteCategory]} ({bag.bagColor.toUpperCase()} Bag) · {(bag.rejectedWeightKg ?? 0).toFixed(2)} kg contaminated
+                          </p>
+                          <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+                            {bag.verificationNotes || 'Separate dry recyclables cleanly from wet or soiled items to earn clean streak bonuses.'}
+                          </p>
+                        </div>
+                      );
+                    })
+                  ) : (
+                    RESIDENT_PURITY_ISSUES.map((issue) => (
+                      <div
+                        key={issue.id}
+                        className="rounded-xl border border-amber-200 bg-amber-50/60 p-4 dark:border-amber-900/60 dark:bg-amber-950/30"
+                      >
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="font-semibold text-slate-500 dark:text-slate-400">
+                            {issue.depositDate}
+                          </span>
+                          <span className="font-mono-num font-bold text-amber-700 dark:text-amber-300">
+                            -{issue.purityDropPct}% purity
+                          </span>
+                        </div>
+                        <p className="mt-2 text-xs font-bold text-slate-800 dark:text-slate-200">
+                          {language === 'hi' ? issue.wrongItemHi : issue.wrongItemEn}
+                        </p>
+                        <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+                          {language === 'hi' ? issue.feedbackHi : issue.feedbackEn}
+                        </p>
                       </div>
-                      <p className="mt-2 text-xs font-bold text-slate-800 dark:text-slate-200">
-                        {language === 'hi' ? issue.wrongItemHi : issue.wrongItemEn}
-                      </p>
-                      <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-                        {language === 'hi' ? issue.feedbackHi : issue.feedbackEn}
-                      </p>
-                      <div className="mt-3 flex items-center gap-2 text-xs font-semibold text-[#1565C0] dark:text-blue-400">
-                        <ArrowRight className="h-3.5 w-3.5" />
-                        <span>{t.moveToBlue}</span>
-                      </div>
-                    </div>
-                  ))}
+                    ))
+                  )}
                 </div>
               </div>
             </section>
           </div>
 
-          {/* Official Reward Payout Rates Banner */}
+          {/* Active Admin-Configured Recycling Reward Rates Banner */}
           <div className="rounded-2xl border border-emerald-200 bg-gradient-to-r from-emerald-50/80 via-teal-50/60 to-blue-50/80 p-4 dark:border-emerald-900/50 dark:from-emerald-950/30 dark:via-slate-900 dark:to-blue-950/30 shadow-2xs">
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
               <div className="flex items-center gap-2.5">
                 <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#2E7D32] text-white font-extrabold text-sm shadow-xs shrink-0">
                   ₹
                 </span>
                 <div>
                   <h3 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider">
-                    {language === 'hi' ? 'आधिकारिक बैग इनाम दरें (Kiosk Payout Rates)' : 'Kiosk Deposit Reward Rates'}
+                    Official Active Recycling Reward Rates (Admin Configured)
                   </h3>
                   <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                    {language === 'hi'
-                      ? 'कियोस्क पर शुद्धता जांच के बाद तुरंत EcoLoop वॉलेट में जमा'
-                      : 'Credited directly to EcoLoop wallet upon automated AI purity verification'}
+                    ₹{rewardConfig.perVerifiedBagInr}/verified bag + category ₹/kg + ₹{rewardConfig.cleanBagBonusInr} clean bonus (≥{rewardConfig.cleanThresholdPct}% purity) + streak milestones
                   </p>
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2.5">
-                <div className="flex items-center gap-2 rounded-xl bg-white/90 px-3 py-1.5 border border-emerald-200 dark:bg-slate-800 dark:border-emerald-900/60 shadow-2xs">
-                  <span className="h-3 w-3 rounded-full bg-[#2E7D32] shrink-0" />
-                  <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
-                    {language === 'hi' ? 'हरा बैग (गीला कचरा)' : 'Green Bag (Wet)'}:
-                  </span>
-                  <span className="font-mono font-extrabold text-[#2E7D32] dark:text-emerald-400 text-xs">
-                    ₹3.00 / kg
-                  </span>
-                </div>
-
-                <div className="flex items-center gap-2 rounded-xl bg-white/90 px-3 py-1.5 border border-blue-200 dark:bg-slate-800 dark:border-blue-900/60 shadow-2xs">
-                  <span className="h-3 w-3 rounded-full bg-[#1565C0] shrink-0" />
-                  <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
-                    {language === 'hi' ? 'नीला बैग (सूखा कचरा)' : 'Blue Bag (Dry)'}:
-                  </span>
-                  <span className="font-mono font-extrabold text-[#1565C0] dark:text-blue-400 text-xs">
-                    ₹12.00 / kg
-                  </span>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Recent Bag Deposits Table */}
-          <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
-            <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">
-                {t.depositHistoryTitle}
-              </h2>
-
-              <div className="flex items-center gap-1 rounded-xl bg-slate-100 p-1 dark:bg-slate-800">
-                {(['all', 'green', 'blue'] as const).map((filter) => (
-                  <button
-                    key={filter}
-                    type="button"
-                    onClick={() => setBagFilter(filter)}
-                    className={`min-h-[34px] rounded-lg px-3 py-1 text-xs font-semibold transition-colors ${bagFilter === filter
-                      ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-white'
-                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-300'
-                      }`}
+              <div className="flex flex-wrap items-center gap-2">
+                {WASTE_CATEGORIES.map((cat) => (
+                  <div
+                    key={cat}
+                    className="flex items-center gap-1.5 rounded-xl bg-white/90 px-2.5 py-1.5 border border-slate-200 dark:bg-slate-800 dark:border-slate-700 shadow-2xs text-xs"
                   >
-                    {filter === 'all'
-                      ? t.filterAll
-                      : filter === 'green'
-                        ? t.filterGreen
-                        : t.filterBlue}
-                  </button>
+                    <span className="font-semibold text-slate-700 dark:text-slate-200">
+                      {WASTE_CATEGORY_LABELS[cat]}:
+                    </span>
+                    <span className="font-mono font-extrabold text-[#2E7D32] dark:text-emerald-400">
+                      ₹{rewardConfig.categoryRatesInrPerKg[cat]}/kg
+                    </span>
+                  </div>
                 ))}
               </div>
             </div>
-
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[620px] text-left text-sm">
-                <thead>
-                  <tr className="border-b border-slate-200 text-xs font-semibold text-slate-500 dark:border-slate-800 dark:text-slate-400">
-                    <th className="py-3 pr-4">{t.colDate}</th>
-                    <th className="px-4 py-3">{t.colBag}</th>
-                    <th className="px-4 py-3 text-right">{t.colWeight}</th>
-                    <th className="px-4 py-3 text-right">{t.colPurity}</th>
-                    <th className="px-4 py-3">{t.colBand}</th>
-                    <th className="py-3 pl-4 text-right">{t.colReward}</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-                  {filteredDeposits.map((record) => {
-                    const bandInfo = getPurityBand(record.purityPct);
-                    return (
-                      <tr
-                        key={record.id}
-                        className="transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/50"
-                      >
-                        <td className="py-3.5 pr-4">
-                          <p className="font-medium text-slate-900 dark:text-white">{record.date}</p>
-                          <p className="text-xs text-slate-500 dark:text-slate-400">
-                            {record.kioskName}
-                          </p>
-                        </td>
-                        <td className="px-4 py-3.5">
-                          <span
-                            className={`inline-flex items-center gap-1.5 text-xs font-semibold ${record.bagColor === 'green'
-                              ? 'text-[#2E7D32] dark:text-emerald-400'
-                              : 'text-[#1565C0] dark:text-blue-400'
-                              }`}
-                          >
-                            <span
-                              className={`h-2.5 w-2.5 rounded-sm ${record.bagColor === 'green' ? 'bg-[#2E7D32]' : 'bg-[#1565C0]'
-                                }`}
-                              aria-hidden="true"
-                            />
-                            <span>{record.bagColor === 'green' ? 'Green' : 'Blue'}</span>
-                          </span>
-                        </td>
-                        <td className="font-mono-num px-4 py-3.5 text-right font-medium text-slate-700 dark:text-slate-300">
-                          {record.weightKg.toFixed(1)} kg
-                        </td>
-                        <td className="font-mono-num px-4 py-3.5 text-right font-bold text-slate-900 dark:text-white">
-                          {record.purityPct}%
-                        </td>
-                        <td className="px-4 py-3.5">
-                          <span
-                            className={`inline-flex rounded-md px-2 py-0.5 text-xs font-semibold ${record.band === 'full'
-                              ? 'bg-emerald-50 text-[#2E7D32] dark:bg-emerald-950/60 dark:text-emerald-300'
-                              : record.band === 'half'
-                                ? 'bg-amber-50 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
-                                : 'bg-red-50 text-red-700 dark:bg-red-950/60 dark:text-red-300'
-                              }`}
-                          >
-                            {bandInfo.labelEn}
-                          </span>
-                        </td>
-                        <td className="font-mono-num py-3.5 pl-4 text-right font-bold text-[#2E7D32] dark:text-emerald-400">
-                          +₹{record.rewardInr.toFixed(2)}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </section>
+          </div>
 
           {/* Withdrawals & Wallet Audit Ledger (Live Multi-Device Synced) */}
           <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
@@ -1636,6 +1667,125 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
         language={language}
         onSubmitWithdrawal={handleSubmitWithdrawal}
       />
+
+      {/* Submit Recycling Bag Modal */}
+      {submitBagModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-slate-900">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3 dark:border-slate-800">
+              <h3 className="font-display text-lg font-bold text-slate-900 dark:text-white">
+                Submit Recycling Bag
+              </h3>
+              <button
+                type="button"
+                onClick={() => setSubmitBagModalOpen(false)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-800"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmitBag} className="mt-4 space-y-3">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
+                  Bag Stream Color
+                </label>
+                <div className="mt-1 grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setBagFormColor('blue')}
+                    className={`rounded-xl border px-3 py-2 text-xs font-bold transition ${
+                      bagFormColor === 'blue'
+                        ? 'border-blue-600 bg-blue-50 text-blue-800 dark:border-blue-500 dark:bg-blue-950/60 dark:text-blue-200'
+                        : 'border-slate-200 text-slate-600 dark:border-slate-700 dark:text-slate-300'
+                    }`}
+                  >
+                    Blue Bag (Dry Recyclables)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setBagFormColor('green')}
+                    className={`rounded-xl border px-3 py-2 text-xs font-bold transition ${
+                      bagFormColor === 'green'
+                        ? 'border-emerald-600 bg-emerald-50 text-emerald-800 dark:border-emerald-500 dark:bg-emerald-950/60 dark:text-emerald-200'
+                        : 'border-slate-200 text-slate-600 dark:border-slate-700 dark:text-slate-300'
+                    }`}
+                  >
+                    Green Bag (Wet / Organics)
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
+                  Primary Waste Category
+                </label>
+                <select
+                  value={bagFormCategory}
+                  onChange={(e) => setBagFormCategory(e.target.value as WasteMaterialCategory)}
+                  className="mt-1 block w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#2E7D32] focus:outline-hidden dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                >
+                  {WASTE_CATEGORIES.map((cat) => (
+                    <option key={cat} value={cat}>
+                      {WASTE_CATEGORY_LABELS[cat]} (₹{rewardConfig.categoryRatesInrPerKg[cat]}/kg)
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
+                  Estimated Bag Weight (kg)
+                </label>
+                <input
+                  type="number"
+                  step="0.1"
+                  min="0.1"
+                  max="100"
+                  required
+                  value={bagFormWeight}
+                  onChange={(e) => setBagFormWeight(e.target.value)}
+                  className="mt-1 block w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-mono text-slate-900 focus:border-[#2E7D32] focus:outline-hidden dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
+                  Drop-Off Kiosk / Collection Point
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={bagFormKiosk}
+                  onChange={(e) => setBagFormKiosk(e.target.value)}
+                  className="mt-1 block w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#2E7D32] focus:outline-hidden dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                />
+              </div>
+
+              <div className="rounded-xl bg-blue-50/70 p-3 text-[11px] text-blue-900 dark:bg-blue-950/40 dark:text-blue-200">
+                Rewards &amp; purity % are calculated automatically after worker verification on the scale. Pending bags do not affect your Clean Bag Streak.
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setSubmitBagModalOpen(false)}
+                  className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={submittingBag}
+                  className="rounded-xl bg-[#2E7D32] px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-emerald-800 disabled:opacity-50"
+                >
+                  {submittingBag ? 'Submitting…' : 'Submit Bag'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Official Certificates Modal */}
       <CertificatesModal

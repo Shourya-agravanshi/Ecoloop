@@ -14,6 +14,8 @@ import type {
   PickupTask,
   PointsRuleConfig,
   RecyclingActivityType,
+  RecyclingBagRecord,
+  RecyclingRewardConfig,
   RecyclingVerificationRecord,
   RedeemableReward,
   ResidentProfile,
@@ -22,8 +24,10 @@ import type {
   SyncStateInfo,
   UserRole,
   WalletTransactionRecord,
+  WasteMaterialCategory,
   WorkerProfile,
 } from '../types';
+import { DEFAULT_REWARD_CONFIG } from '../utils/recyclingPerformance';
 import { authService } from './auth';
 
 export type { SyncStateInfo };
@@ -50,6 +54,9 @@ class AppStore {
   private redemptions: RewardRedemption[] = [];
   private payouts: PayoutRecord[] = [];
   private walletTransactions: WalletTransactionRecord[] = [];
+  private recyclingBags: RecyclingBagRecord[] = [];
+  private rewardConfig: RecyclingRewardConfig = DEFAULT_REWARD_CONFIG;
+  private unlockedMilestonesByResident: Record<string, number[]> = {};
 
   private listeners: (() => void)[] = [];
   private eventListeners: ((evt: SyncEventPayload) => void)[] = [];
@@ -98,6 +105,9 @@ class AppStore {
     this.redemptions = [];
     this.payouts = [];
     this.walletTransactions = [];
+    this.recyclingBags = [];
+    this.rewardConfig = DEFAULT_REWARD_CONFIG;
+    this.unlockedMilestonesByResident = {};
     this.revision = 0;
     this.lastSyncAt = null;
     this.notify();
@@ -350,6 +360,11 @@ class AppStore {
           if (Array.isArray(d.redemptions)) this.redemptions = d.redemptions;
           if (Array.isArray(d.payouts)) this.payouts = d.payouts;
           if (Array.isArray(d.walletTransactions)) this.walletTransactions = d.walletTransactions;
+          if (Array.isArray(d.recyclingBags)) this.recyclingBags = d.recyclingBags;
+          if (d.rewardConfig) this.rewardConfig = d.rewardConfig;
+          if (d.unlockedMilestonesByResident && typeof d.unlockedMilestonesByResident === 'object') {
+            this.unlockedMilestonesByResident = d.unlockedMilestonesByResident;
+          }
 
           this.notify();
           return true;
@@ -491,6 +506,23 @@ class AppStore {
       return this.walletTransactions.filter((t) => t.residentId === residentId);
     }
     return [...this.walletTransactions];
+  }
+
+  public getRecyclingBags(residentId?: string): RecyclingBagRecord[] {
+    const list = residentId
+      ? this.recyclingBags.filter((b) => b.residentId === residentId)
+      : [...this.recyclingBags];
+    return [...list].sort(
+      (a, b) => new Date(b.submittedAt).getTime() - new Date(a.submittedAt).getTime()
+    );
+  }
+
+  public getRewardConfig(): RecyclingRewardConfig {
+    return this.rewardConfig;
+  }
+
+  public getUnlockedMilestones(residentId: string): number[] {
+    return [...(this.unlockedMilestonesByResident[residentId] || [])];
   }
 
   public getLeaderboard(period: LeaderboardPeriod, currentResidentId?: string): LeaderboardEntry[] {
@@ -941,6 +973,87 @@ class AppStore {
     await this.syncWithBackend(true);
     this.notifyCrossTab('DATA_MUTATED');
     return { success: true, redemption: res.data.redemption };
+  }
+
+  public async submitRecyclingBag(params: {
+    residentId: string;
+    bagColor: 'green' | 'blue';
+    wasteCategory: WasteMaterialCategory;
+    submittedWeightKg: number;
+    kioskName?: string;
+    idempotencyKey?: string;
+  }): Promise<{ success: boolean; bag?: RecyclingBagRecord; deduplicated?: boolean; error?: string }> {
+    const key = params.idempotencyKey || generateIdempotencyKey('bag');
+    const res = await this.apiRequest<{
+      success: boolean;
+      bag?: RecyclingBagRecord;
+      deduplicated?: boolean;
+      error?: string;
+    }>(
+      '/api/bags',
+      'POST',
+      { ...params, idempotencyKey: key },
+      { 'Idempotency-Key': key }
+    );
+    if (!res.ok || !res.data?.success) {
+      return { success: false, error: res.error || res.data?.error || 'Failed to submit bag.' };
+    }
+    await this.syncWithBackend(true);
+    this.notifyCrossTab('DATA_MUTATED');
+    return {
+      success: true,
+      bag: res.data.bag,
+      deduplicated: res.data.deduplicated,
+    };
+  }
+
+  public async verifyRecyclingBag(
+    bagId: string,
+    params: {
+      measuredWeightKg?: number;
+      acceptedWeightKg?: number;
+      rejectedWeightKg?: number;
+      wasteCategory?: WasteMaterialCategory;
+      notes?: string;
+      verificationPhoto?: string;
+      rejectBag?: boolean;
+    }
+  ): Promise<{ success: boolean; bag?: RecyclingBagRecord; newBalance?: number; error?: string }> {
+    const res = await this.apiRequest<{
+      success: boolean;
+      bag?: RecyclingBagRecord;
+      newBalance?: number;
+      error?: string;
+    }>(`/api/bags/${encodeURIComponent(bagId)}/verify`, 'POST', params);
+    if (!res.ok || !res.data?.success) {
+      return { success: false, error: res.error || res.data?.error || 'Bag verification failed.' };
+    }
+    await this.syncWithBackend(true);
+    this.notifyCrossTab('DATA_MUTATED');
+    return {
+      success: true,
+      bag: res.data.bag,
+      newBalance: res.data.newBalance,
+    };
+  }
+
+  public async updateRewardConfig(
+    updates: Partial<RecyclingRewardConfig>
+  ): Promise<{ success: boolean; config?: RecyclingRewardConfig; error?: string }> {
+    const res = await this.apiRequest<{
+      success: boolean;
+      config?: RecyclingRewardConfig;
+      error?: string;
+    }>('/api/reward-config', 'PATCH', updates);
+    if (!res.ok || !res.data?.success) {
+      return {
+        success: false,
+        error: res.error || res.data?.error || 'Failed to update reward settings.',
+      };
+    }
+    await this.syncWithBackend(true);
+    this.notifyCrossTab('DATA_MUTATED');
+    return { success: true, config: res.data.config };
   }
 
   public async resetToDefaults(): Promise<{ success: boolean; error?: string }> {
