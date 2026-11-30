@@ -263,8 +263,8 @@ export const SecureUpiCheckoutModal: React.FC<SecureUpiCheckoutModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-md animate-fadeIn">
-      <div className="relative w-full max-w-lg overflow-hidden bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl shadow-2xl flex flex-col">
+    <div className="eco-modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-md">
+      <div className="eco-modal-panel relative w-full max-w-lg overflow-hidden bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl shadow-2xl flex flex-col">
         {/* Header */}
         <div className="bg-gradient-to-r from-emerald-900 via-[#2E7D32] to-teal-900 px-6 py-4 text-white flex items-center justify-between">
           <div className="flex items-center gap-3">
@@ -333,8 +333,8 @@ export const SecureUpiCheckoutModal: React.FC<SecureUpiCheckoutModalProps> = ({
                       type="button"
                       onClick={() => handleSelectApp(app)}
                       className={`py-2 px-1 text-center rounded-xl border text-xs font-bold transition flex flex-col items-center gap-1 ${selectedApp === app.id
-                          ? 'border-[#2E7D32] bg-emerald-50/60 text-[#2E7D32] dark:border-emerald-500 dark:bg-emerald-950/40 dark:text-emerald-300 ring-2 ring-emerald-500/20'
-                          : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-850 dark:text-slate-300'
+                        ? 'border-[#2E7D32] bg-emerald-50/60 text-[#2E7D32] dark:border-emerald-500 dark:bg-emerald-950/40 dark:text-emerald-300 ring-2 ring-emerald-500/20'
+                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-850 dark:text-slate-300'
                         }`}
                     >
                       <div className={`w-3 h-3 rounded-full ${app.iconBg}`} />

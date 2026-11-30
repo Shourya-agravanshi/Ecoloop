@@ -701,9 +701,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       {/* Live Real-Time SSE Security Alert Banner */}
       {liveSecurityBanner && (
         <div
-          className={`flex flex-col gap-3 rounded-2xl border p-4 shadow-md sm:flex-row sm:items-center sm:justify-between ${
+          className={`eco-slide-in eco-card flex flex-col gap-3 rounded-2xl border p-4 shadow-md sm:flex-row sm:items-center sm:justify-between ${
             liveSecurityBanner.severity === 'critical'
-              ? 'border-rose-300 bg-rose-50 text-rose-900 dark:border-rose-800 dark:bg-rose-950/70 dark:text-rose-100'
+              ? 'border-rose-300 border-l-4 border-l-rose-600 bg-rose-50 text-rose-900 dark:border-rose-800 dark:bg-rose-950/70 dark:text-rose-100'
               : 'border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950/70 dark:text-amber-100'
           }`}
         >
@@ -800,7 +800,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         {/* Total Residents */}
         <div
           onClick={() => setActiveTab('residents')}
-          className="cursor-pointer rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs transition-all hover:border-[#2E7D32] hover:shadow-md dark:border-slate-800 dark:bg-slate-900"
+          className="eco-card cursor-pointer rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs hover:border-[#2E7D32] dark:border-slate-800 dark:bg-slate-900"
         >
           <div className="flex items-center justify-between text-slate-500 dark:text-slate-400">
             <span className="text-xs font-semibold">Registered Residents</span>
@@ -817,7 +817,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         {/* Total Workers */}
         <div
           onClick={() => setActiveTab('workers')}
-          className="cursor-pointer rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs transition-all hover:border-amber-500 hover:shadow-md dark:border-slate-800 dark:bg-slate-900"
+          className="eco-card cursor-pointer rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs hover:border-amber-500 dark:border-slate-800 dark:bg-slate-900"
         >
           <div className="flex items-center justify-between text-slate-500 dark:text-slate-400">
             <span className="text-xs font-semibold">Field Staff & Workers</span>
@@ -837,7 +837,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             setComplaintStatusFilter('all');
             setActiveTab('complaints');
           }}
-          className="cursor-pointer rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs transition-all hover:border-[#1565C0] hover:shadow-md dark:border-slate-800 dark:bg-slate-900"
+          className="eco-card cursor-pointer rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs hover:border-[#1565C0] dark:border-slate-800 dark:bg-slate-900"
         >
           <div className="flex items-center justify-between text-slate-500 dark:text-slate-400">
             <span className="text-xs font-semibold">Total Requests</span>
@@ -857,7 +857,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             setComplaintStatusFilter('pending');
             setActiveTab('complaints');
           }}
-          className="cursor-pointer rounded-2xl border border-amber-200 bg-amber-50/50 p-4 shadow-2xs transition-all hover:border-amber-500 hover:shadow-md dark:border-amber-900/40 dark:bg-amber-950/20"
+          className="eco-card cursor-pointer rounded-2xl border border-amber-200 bg-amber-50/50 p-4 shadow-2xs hover:border-amber-500 dark:border-amber-900/40 dark:bg-amber-950/20"
         >
           <div className="flex items-center justify-between text-amber-800 dark:text-amber-300">
             <span className="text-xs font-bold">Pending Actions</span>
@@ -877,7 +877,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             setComplaintStatusFilter('resolved');
             setActiveTab('complaints');
           }}
-          className="cursor-pointer rounded-2xl border border-emerald-200 bg-emerald-50/50 p-4 shadow-2xs transition-all hover:border-emerald-500 hover:shadow-md dark:border-emerald-900/40 dark:bg-emerald-950/20"
+          className="eco-card cursor-pointer rounded-2xl border border-emerald-200 bg-emerald-50/50 p-4 shadow-2xs hover:border-emerald-500 dark:border-emerald-900/40 dark:bg-emerald-950/20"
         >
           <div className="flex items-center justify-between text-[#2E7D32] dark:text-emerald-300">
             <span className="text-xs font-bold">Resolved Requests</span>
@@ -2811,7 +2811,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
       {/* ===================== KIOSK BAG REFILL DISPATCH MODAL ===================== */}
       {refillModalKiosk && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
+        <div className="eco-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
           <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-slate-900">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3 dark:border-slate-800">
               <div className="flex items-center gap-2.5">
@@ -2920,7 +2920,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
       {/* ===================== ASSIGN COMPLAINT MODAL ===================== */}
       {assignModalComplaint && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
+        <div className="eco-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
           <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-slate-900">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3 dark:border-slate-800">
               <div>
@@ -3009,7 +3009,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
       {/* ===================== COMPLAINT DETAIL & AUDIT MODAL ===================== */}
       {detailComplaint && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
+        <div className="eco-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
           <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-slate-900">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3 dark:border-slate-800">
               <div>
@@ -3136,7 +3136,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
       {/* ===================== ADD NEW RESIDENT MODAL ===================== */}
       {showAddResidentModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
+        <div className="eco-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
           <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-slate-900">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3 dark:border-slate-800">
               <h3 className="font-display text-lg font-bold text-slate-900 dark:text-white">
@@ -3234,7 +3234,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
       {/* ===================== ADD NEW WORKER MODAL ===================== */}
       {showAddWorkerModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
+        <div className="eco-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
           <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-slate-900">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3 dark:border-slate-800">
               <h3 className="font-display text-lg font-bold text-slate-900 dark:text-white">
@@ -3513,7 +3513,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
       {/* Reject / Fail Withdrawal Modal with Mandatory Reason */}
       {rejectModalPayout && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
+        <div className="eco-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
           <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-slate-900">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3 dark:border-slate-800">
               <h3 className="font-display text-lg font-bold text-slate-900 dark:text-white">

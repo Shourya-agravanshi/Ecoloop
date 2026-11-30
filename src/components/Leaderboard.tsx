@@ -24,6 +24,7 @@ import type {
   ScoringConfig,
 } from '../types';
 import { DEFAULT_SCORING_CONFIG } from '../utils/leaderboardScoring';
+import { InfoPopover } from './common/InteractiveUI';
 
 interface LeaderboardProps {
   currentResidentId?: string;
@@ -360,9 +361,9 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
           <button
             type="button"
             onClick={() => setSelectedBreakdownEntry(top2)}
-            className="order-2 md:order-1 relative p-6 bg-slate-50 dark:bg-slate-900 border-2 border-slate-300 dark:border-slate-700 rounded-3xl shadow-md text-center flex flex-col items-center hover:border-emerald-400 transition cursor-pointer"
+            className="group eco-card order-2 md:order-1 relative p-6 bg-slate-50 dark:bg-slate-900 border-2 border-slate-300 dark:border-slate-700 rounded-3xl shadow-md text-center flex flex-col items-center hover:border-emerald-400 cursor-pointer"
           >
-            <div className="absolute -top-4 px-3 py-1 bg-slate-300 dark:bg-slate-800 dark:border dark:border-slate-700 text-slate-800 dark:text-slate-200 rounded-full text-xs font-extrabold shadow flex items-center gap-1">
+            <div className="absolute -top-4 px-3 py-1 bg-slate-300 dark:bg-slate-800 dark:border dark:border-slate-700 text-slate-800 dark:text-slate-200 rounded-full text-xs font-extrabold shadow flex items-center gap-1 transition-transform duration-200 group-hover:scale-105">
               <Medal className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" />
               <span>🥈 2nd Position · Silver</span>
             </div>
@@ -372,7 +373,7 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
                 'https://images.unsplash.com/photo-1517841905240-472988babdf9?w=150&auto=format&fit=crop&q=80'
               }
               alt={top2.name}
-              className="w-16 h-16 rounded-2xl object-cover ring-4 ring-slate-300 dark:ring-slate-600 mt-2 shadow-sm"
+              className="w-16 h-16 rounded-2xl object-cover ring-4 ring-slate-300 dark:ring-slate-600 mt-2 shadow-sm transition-transform duration-200 group-hover:scale-105"
             />
             <h3 className="mt-3 text-base font-bold text-slate-900 dark:text-white line-clamp-1">
               {top2.name} {top2.residentId === currentResidentId && '(You)'}
@@ -391,9 +392,9 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
           <button
             type="button"
             onClick={() => setSelectedBreakdownEntry(top1)}
-            className="order-1 md:order-2 relative p-7 bg-amber-50/70 dark:bg-slate-900 border-2 border-amber-400 dark:border-amber-500/70 rounded-3xl shadow-xl text-center flex flex-col items-center md:-translate-y-2 hover:border-emerald-500 transition cursor-pointer"
+            className="group eco-card order-1 md:order-2 relative p-7 bg-amber-50/70 dark:bg-slate-900 border-2 border-amber-400 dark:border-amber-500/70 rounded-3xl shadow-xl text-center flex flex-col items-center md:-translate-y-2 hover:border-emerald-500 cursor-pointer"
           >
-            <div className="absolute -top-5 px-4 py-1.5 bg-gradient-to-r from-amber-500 to-yellow-500 text-white rounded-full text-xs font-extrabold shadow-lg flex items-center gap-1.5">
+            <div className="absolute -top-5 px-4 py-1.5 bg-gradient-to-r from-amber-500 to-yellow-500 text-white rounded-full text-xs font-extrabold shadow-lg flex items-center gap-1.5 transition-transform duration-200 group-hover:scale-105">
               <Crown className="h-4 w-4 text-white" />
               <span>🥇 1st Position · Society Champion</span>
             </div>
@@ -404,9 +405,9 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
                   'https://images.unsplash.com/photo-1544005313-94ddf0286df2?w=150&auto=format&fit=crop&q=80'
                 }
                 alt={top1.name}
-                className="w-20 h-20 rounded-2xl object-cover ring-4 ring-amber-400 dark:ring-amber-500 shadow-md"
+                className="w-20 h-20 rounded-2xl object-cover ring-4 ring-amber-400 dark:ring-amber-500 shadow-md transition-transform duration-200 group-hover:scale-105"
               />
-              <div className="absolute -bottom-2 -right-2 p-1.5 bg-amber-500 text-white rounded-full shadow">
+              <div className="absolute -bottom-2 -right-2 p-1.5 bg-amber-500 text-white rounded-full shadow transition-transform duration-200 group-hover:rotate-12">
                 <Crown className="h-4 w-4" />
               </div>
             </div>
@@ -427,9 +428,9 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
           <button
             type="button"
             onClick={() => setSelectedBreakdownEntry(top3)}
-            className="order-3 relative p-6 bg-amber-50/40 dark:bg-slate-900 border-2 border-amber-600/40 dark:border-amber-700/60 rounded-3xl shadow-md text-center flex flex-col items-center hover:border-emerald-400 transition cursor-pointer"
+            className="group eco-card order-3 relative p-6 bg-amber-50/40 dark:bg-slate-900 border-2 border-amber-600/40 dark:border-amber-700/60 rounded-3xl shadow-md text-center flex flex-col items-center hover:border-emerald-400 cursor-pointer"
           >
-            <div className="absolute -top-4 px-3 py-1 bg-amber-700 text-white rounded-full text-xs font-extrabold shadow flex items-center gap-1">
+            <div className="absolute -top-4 px-3 py-1 bg-amber-700 text-white rounded-full text-xs font-extrabold shadow flex items-center gap-1 transition-transform duration-200 group-hover:scale-105">
               <Medal className="h-3.5 w-3.5 text-amber-200" />
               <span>🥉 3rd Position · Bronze</span>
             </div>
@@ -439,7 +440,7 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
                 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150&auto=format&fit=crop&q=80'
               }
               alt={top3.name}
-              className="w-16 h-16 rounded-2xl object-cover ring-4 ring-amber-600/30 dark:ring-amber-700/50 mt-2 shadow-sm"
+              className="w-16 h-16 rounded-2xl object-cover ring-4 ring-amber-600/30 dark:ring-amber-700/50 mt-2 shadow-sm transition-transform duration-200 group-hover:scale-105"
             />
             <h3 className="mt-3 text-base font-bold text-slate-900 dark:text-white line-clamp-1">
               {top3.name} {top3.residentId === currentResidentId && '(You)'}
@@ -529,7 +530,7 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
                     <tr
                       key={entry.residentId}
                       onClick={() => setSelectedBreakdownEntry(entry)}
-                      className={`transition-colors cursor-pointer ${
+                      className={`eco-row-hover cursor-pointer ${
                         isCurrent
                           ? 'bg-emerald-50/80 dark:bg-emerald-950/40 font-semibold hover:bg-emerald-100/70 dark:hover:bg-emerald-950/60'
                           : 'hover:bg-slate-50 dark:hover:bg-slate-800/60'
@@ -610,12 +611,30 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
                       </td>
 
                       <td className="py-3.5 px-4 text-right">
-                        <div className="inline-flex items-center gap-1.5 px-3 py-1 bg-emerald-50 dark:bg-emerald-950/50 rounded-xl border border-emerald-200 dark:border-emerald-800/60">
-                          <Star className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400 fill-emerald-500" />
-                          <span className="text-sm font-extrabold text-emerald-700 dark:text-emerald-300 font-mono">
-                            {entry.points.toFixed(entry.points % 1 === 0 ? 0 : 1)}
-                          </span>
-                        </div>
+                        <InfoPopover
+                          align="right"
+                          ariaLabel={`Score breakdown for ${entry.name}`}
+                          content={
+                            <div className="space-y-1.5 text-left">
+                              <div className="font-bold text-slate-900 dark:text-white">{entry.name} · Score Breakdown</div>
+                              <div className="flex justify-between"><span className="text-slate-500">Weight Points:</span><span className="font-mono font-bold">+{entry.scoreBreakdown.weightPoints.toFixed(1)}</span></div>
+                              <div className="flex justify-between"><span className="text-slate-500">Bag Participation:</span><span className="font-mono font-bold">+{entry.scoreBreakdown.bagPoints.toFixed(1)}</span></div>
+                              <div className="flex justify-between"><span className="text-slate-500">Purity Bonus:</span><span className="font-mono font-bold text-emerald-700 dark:text-emerald-400">+{entry.scoreBreakdown.purityBonusPoints.toFixed(1)}</span></div>
+                              <div className="flex justify-between"><span className="text-slate-500">Consistency Bonus:</span><span className="font-mono font-bold text-amber-600">+{entry.scoreBreakdown.consistencyBonusPoints.toFixed(1)}</span></div>
+                              <div className="flex justify-between border-t border-slate-200 pt-1 dark:border-slate-700">
+                                <span className="font-bold text-slate-700 dark:text-slate-200">Total Points:</span>
+                                <span className="font-mono font-extrabold text-emerald-700 dark:text-emerald-300">{entry.points.toFixed(entry.points % 1 === 0 ? 0 : 1)}</span>
+                              </div>
+                            </div>
+                          }
+                        >
+                          <div className="eco-btn inline-flex items-center gap-1.5 px-3 py-1 bg-emerald-50 dark:bg-emerald-950/50 rounded-xl border border-emerald-200 dark:border-emerald-800/60">
+                            <Star className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400 fill-emerald-500" />
+                            <span className="text-sm font-extrabold text-emerald-700 dark:text-emerald-300 font-mono">
+                              {entry.points.toFixed(entry.points % 1 === 0 ? 0 : 1)}
+                            </span>
+                          </div>
+                        </InfoPopover>
                       </td>
                     </tr>
                   );
@@ -628,8 +647,8 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
 
       {/* Individual Resident Score Breakdown Modal */}
       {selectedBreakdownEntry && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-slate-900">
+        <div className="eco-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
+          <div className="eco-modal-panel w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-slate-900">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3 dark:border-slate-800">
               <div>
                 <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">

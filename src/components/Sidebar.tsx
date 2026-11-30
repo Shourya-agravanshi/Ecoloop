@@ -309,13 +309,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   }
                   onCloseMobile();
                 }}
-                className={`flex min-h-[42px] w-full items-center gap-3 rounded-xl px-3.5 py-2 text-left text-xs font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2E7D32] ${
+                className={`group eco-nav-item relative flex min-h-[42px] w-full items-center gap-3 rounded-xl px-3.5 py-2 text-left text-xs font-bold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2E7D32] ${
                   isActive
-                    ? 'bg-[#2E7D32]/10 text-[#2E7D32] dark:bg-[#2E7D32]/25 dark:text-emerald-300'
+                    ? 'bg-[#2E7D32]/12 text-[#2E7D32] shadow-2xs dark:bg-[#2E7D32]/25 dark:text-emerald-300'
                     : 'text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
                 }`}
               >
-                {item.icon}
+                {isActive && (
+                  <span
+                    className="absolute left-1 top-2 bottom-2 w-1 rounded-full bg-[#2E7D32] dark:bg-emerald-400"
+                    aria-hidden="true"
+                  />
+                )}
+                <span className="transition-transform duration-200 group-hover:scale-110 group-hover:translate-x-0.5">
+                  {item.icon}
+                </span>
                 <span className="flex-1 truncate">{item.label}</span>
                 {'badge' in item && typeof item.badge === 'number' && (
                   <span className="rounded-full bg-rose-600 px-2 py-0.5 font-mono text-[10px] font-extrabold text-white">
@@ -367,7 +375,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <button
           type="button"
           onClick={onLogout}
-          className="flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-bold text-rose-700 transition-colors hover:bg-rose-100 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300 dark:hover:bg-rose-950/70"
+          className="eco-btn flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-bold text-rose-700 hover:bg-rose-100 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300 dark:hover:bg-rose-950/70"
         >
           <LogOut className="h-4 w-4" />
           <span>Log Out of Session</span>
@@ -378,7 +386,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <button
             type="button"
             onClick={onToggleLanguage}
-            className="flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-2 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-200"
+            className="eco-btn flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-2 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-200"
           >
             <Languages className="h-3.5 w-3.5 text-[#1565C0] dark:text-blue-400" />
             <span>{language === 'en' ? 'हिन्दी' : 'EN'}</span>
@@ -387,7 +395,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <button
             type="button"
             onClick={onToggleDarkMode}
-            className="flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-2 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-200"
+            className="eco-btn flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-2 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-200"
           >
             {darkMode ? (
               <Sun className="h-3.5 w-3.5 text-amber-400" />
@@ -412,11 +420,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {mobileOpen && (
         <div className="fixed inset-0 z-50 lg:hidden">
           <div
-            className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs transition-opacity"
+            className="eco-modal-backdrop fixed inset-0 bg-slate-900/50 backdrop-blur-xs"
             onClick={onCloseMobile}
             aria-hidden="true"
           />
-          <div className="fixed inset-y-0 left-0 w-72 max-w-[85vw] shadow-2xl">
+          <div className="eco-slide-in fixed inset-y-0 left-0 w-72 max-w-[85vw] shadow-2xl">
             {sidebarContent}
           </div>
         </div>

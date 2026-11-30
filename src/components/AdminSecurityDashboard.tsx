@@ -42,6 +42,7 @@ import {
   deriveMachineStatusBadge,
   THREAT_CATALOG,
 } from '../utils/machineSecurity';
+import { InfoPopover } from './common/InteractiveUI';
 
 interface AdminSecurityDashboardProps {
   kiosks: KioskRecord[];
@@ -348,31 +349,31 @@ export const AdminSecurityDashboard: React.FC<AdminSecurityDashboardProps> = ({
 
         {/* 7 Security KPI Cards */}
         <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7">
-          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-800/40">
+          <div className="eco-card rounded-xl border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-800/40">
             <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">Machines</div>
             <div className="mt-1 font-mono-num text-xl font-extrabold text-slate-900 dark:text-white">{kpis.totalMachines}</div>
           </div>
-          <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3 dark:border-emerald-900/50 dark:bg-emerald-950/30">
+          <div className="eco-card rounded-xl border border-emerald-200 bg-emerald-50/60 p-3 dark:border-emerald-900/50 dark:bg-emerald-950/30">
             <div className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">Online</div>
             <div className="mt-1 font-mono-num text-xl font-extrabold text-emerald-800 dark:text-emerald-200">{kpis.onlineMachines}</div>
           </div>
-          <div className="rounded-xl border border-slate-300 bg-slate-100/70 p-3 dark:border-slate-700 dark:bg-slate-800/70">
+          <div className="eco-card rounded-xl border border-slate-300 bg-slate-100/70 p-3 dark:border-slate-700 dark:bg-slate-800/70">
             <div className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">Offline</div>
             <div className="mt-1 font-mono-num text-xl font-extrabold text-slate-900 dark:text-white">{kpis.offlineMachines}</div>
           </div>
-          <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-3 dark:border-amber-900/50 dark:bg-amber-950/30">
+          <div className="eco-card rounded-xl border border-amber-200 bg-amber-50/60 p-3 dark:border-amber-900/50 dark:bg-amber-950/30">
             <div className="text-[11px] font-semibold text-amber-800 dark:text-amber-300">Active Alerts</div>
             <div className="mt-1 font-mono-num text-xl font-extrabold text-amber-900 dark:text-amber-200">{kpis.activeAlerts}</div>
           </div>
-          <div className="rounded-xl border border-rose-200 bg-rose-50/70 p-3 dark:border-rose-900/50 dark:bg-rose-950/40">
+          <div className="eco-card rounded-xl border border-rose-200 bg-rose-50/70 p-3 dark:border-rose-900/50 dark:bg-rose-950/40">
             <div className="text-[11px] font-bold text-rose-700 dark:text-rose-300">Critical</div>
             <div className="mt-1 font-mono-num text-xl font-extrabold text-rose-800 dark:text-rose-200">{kpis.criticalAlerts}</div>
           </div>
-          <div className="rounded-xl border border-indigo-200 bg-indigo-50/60 p-3 dark:border-indigo-900/50 dark:bg-indigo-950/30">
+          <div className="eco-card rounded-xl border border-indigo-200 bg-indigo-50/60 p-3 dark:border-indigo-900/50 dark:bg-indigo-950/30">
             <div className="text-[11px] font-semibold text-indigo-700 dark:text-indigo-300">Inspection Lock</div>
             <div className="mt-1 font-mono-num text-xl font-extrabold text-indigo-800 dark:text-indigo-200">{kpis.inspectionRequired}</div>
           </div>
-          <div className="rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900">
+          <div className="eco-card rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900">
             <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">Resolved</div>
             <div className="mt-1 font-mono-num text-xl font-extrabold text-slate-800 dark:text-slate-200">{kpis.resolvedAlerts}</div>
           </div>
@@ -527,9 +528,9 @@ export const AdminSecurityDashboard: React.FC<AdminSecurityDashboardProps> = ({
               {filteredAlerts.map((alert) => (
                 <div
                   key={alert.id}
-                  className={`rounded-2xl border bg-white p-4 shadow-2xs transition dark:bg-slate-900 ${
+                  className={`eco-slide-in eco-card rounded-2xl border bg-white p-4 shadow-2xs dark:bg-slate-900 ${
                     alert.severity === 'critical' && alert.status !== 'resolved'
-                      ? 'border-rose-300 ring-1 ring-rose-200 dark:border-rose-800 dark:ring-rose-900/40'
+                      ? 'border-rose-300 border-l-4 border-l-rose-600 ring-1 ring-rose-200 dark:border-rose-800 dark:ring-rose-900/40'
                       : 'border-slate-200 dark:border-slate-800'
                   }`}
                 >
@@ -669,16 +670,29 @@ export const AdminSecurityDashboard: React.FC<AdminSecurityDashboardProps> = ({
                         )}
                       </td>
                       <td className="px-4 py-3">
-                        <div className="flex flex-col gap-1">
-                          <span className={`inline-flex w-fit items-center rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${secClassName}`}>
-                            {secBadge.securityText}
-                          </span>
-                          {k.remoteControlsRestricted && (
-                            <span className="inline-flex w-fit items-center gap-1 text-[10px] font-bold text-rose-600 dark:text-rose-400">
-                              <Lock className="h-3 w-3" /> Controls Restricted
+                        <InfoPopover
+                          ariaLabel={`Security summary for ${k.id}`}
+                          content={
+                            <div className="space-y-1.5">
+                              <div className="font-bold text-slate-900 dark:text-white">Machine Telemetry &amp; Status</div>
+                              <div className="flex justify-between"><span className="text-slate-500">Machine ID:</span><span className="font-mono font-bold">{k.id}</span></div>
+                              <div className="flex justify-between"><span className="text-slate-500">Connectivity:</span><span className="font-bold">{k.online ? 'ONLINE' : 'OFFLINE'}</span></div>
+                              <div className="flex justify-between"><span className="text-slate-500">Active Alerts:</span><span className="font-mono font-bold text-rose-600">{alerts.filter((a) => a.machineId === k.id && a.status !== 'resolved').length}</span></div>
+                              <div className="flex justify-between"><span className="text-slate-500">Last Activity:</span><span className="font-mono text-[11px]">{k.lastActivityAt ? new Date(k.lastActivityAt).toLocaleTimeString() : k.lastSync}</span></div>
+                            </div>
+                          }
+                        >
+                          <div className="flex cursor-pointer flex-col gap-1">
+                            <span className={`inline-flex w-fit items-center rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${secClassName}`}>
+                              {secBadge.securityText}
                             </span>
-                          )}
-                        </div>
+                            {k.remoteControlsRestricted && (
+                              <span className="inline-flex w-fit items-center gap-1 text-[10px] font-bold text-rose-600 dark:text-rose-400">
+                                <Lock className="h-3 w-3" /> Controls Restricted
+                              </span>
+                            )}
+                          </div>
+                        </InfoPopover>
                       </td>
                       <td className="px-4 py-3">
                         <div className="flex flex-wrap gap-1">
@@ -1039,8 +1053,8 @@ export const AdminSecurityDashboard: React.FC<AdminSecurityDashboardProps> = ({
 
       {/* INVESTIGATION MODAL */}
       {selectedAlert && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
-          <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-slate-900">
+        <div className="eco-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
+          <div className="eco-modal-panel max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-slate-900">
             <div className="flex items-start justify-between border-b border-slate-100 pb-3 dark:border-slate-800">
               <div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -1206,8 +1220,8 @@ export const AdminSecurityDashboard: React.FC<AdminSecurityDashboardProps> = ({
 
       {/* DEVICE PROVISIONING MODAL */}
       {provisioningModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-xl rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-slate-900">
+        <div className="eco-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
+          <div className="eco-modal-panel w-full max-w-xl rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-slate-900">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3 dark:border-slate-800">
               <div>
                 <h3 className="font-display text-lg font-bold text-slate-900 dark:text-white">

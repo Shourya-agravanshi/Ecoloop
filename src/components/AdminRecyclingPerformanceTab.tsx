@@ -714,8 +714,8 @@ export const AdminRecyclingPerformanceTab: React.FC<AdminRecyclingPerformanceTab
         const pPct = m > 0 ? calculateBagPurity(a, m) : 0;
         const pCat = classifyPurity(pPct, rewardConfig);
         return (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
-            <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-slate-900">
+          <div className="eco-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
+            <div className="eco-modal-panel w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-slate-900">
               <div className="flex items-center justify-between border-b border-slate-100 pb-3 dark:border-slate-800">
                 <h3 className="font-display text-lg font-bold text-slate-900 dark:text-white">
                   Audit Bag {auditBag.id}

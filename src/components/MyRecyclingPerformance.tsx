@@ -44,6 +44,7 @@ import {
   WASTE_CATEGORIES,
   WASTE_CATEGORY_LABELS,
 } from '../utils/recyclingPerformance';
+import { InfoPopover } from './common/InteractiveUI';
 
 interface MyRecyclingPerformanceProps {
   perf: ResidentPerformanceMetrics;
@@ -157,32 +158,51 @@ export const MyRecyclingPerformance: React.FC<MyRecyclingPerformanceProps> = ({
       {/* 9 Performance Statistic Cards */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {/* 1. Current Bag Purity Percentage */}
-        <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4 dark:border-slate-800 dark:bg-slate-800/40">
-          <div className="flex items-center justify-between text-xs font-semibold text-slate-500 dark:text-slate-400">
-            <span>Purity Percentage (Latest Bag)</span>
-            <Award className="h-4 w-4 text-[#2E7D32] dark:text-emerald-400" />
-          </div>
-          <div className="mt-2 flex items-baseline justify-between gap-2">
-            <p className="font-mono-num text-2xl font-bold text-slate-900 dark:text-white">
-              {perf.currentBagPurityPct !== null ? `${perf.currentBagPurityPct.toFixed(1)}%` : '—'}
+        <InfoPopover
+          ariaLabel="Purity Percentage details"
+          content={
+            <div className="space-y-1.5">
+              <div className="font-bold text-slate-900 dark:text-white">Purity Breakdown</div>
+              <div className="flex justify-between"><span className="text-slate-500">Latest Bag Purity:</span><span className="font-mono font-bold">{perf.currentBagPurityPct !== null ? `${perf.currentBagPurityPct.toFixed(1)}%` : '—'}</span></div>
+              <div className="flex justify-between"><span className="text-slate-500">Purity Class:</span><span className="font-bold">{perf.currentBagPurityCategory || 'N/A'}</span></div>
+              <div className="flex justify-between"><span className="text-slate-500">Accepted Weight:</span><span className="font-mono text-emerald-700 dark:text-emerald-400">{perf.totalAcceptedWeightKg.toFixed(2)} kg</span></div>
+              <div className="flex justify-between"><span className="text-slate-500">Contaminated Weight:</span><span className="font-mono text-rose-600 dark:text-rose-400">{perf.totalRejectedWeightKg.toFixed(2)} kg</span></div>
+              <div className="flex justify-between border-t border-slate-200 pt-1 dark:border-slate-700">
+                <span className="text-slate-500">Active Multiplier:</span>
+                <span className="font-mono font-bold">
+                  {perf.currentBagPurityPct !== null ? getPurityQualityFactor(perf.currentBagPurityPct, config).label : 'N/A'}
+                </span>
+              </div>
+            </div>
+          }
+        >
+          <div className="eco-card cursor-pointer rounded-xl border border-slate-200 bg-slate-50/60 p-4 dark:border-slate-800 dark:bg-slate-800/40">
+            <div className="flex items-center justify-between text-xs font-semibold text-slate-500 dark:text-slate-400">
+              <span>Purity Percentage (Latest Bag)</span>
+              <Award className="h-4 w-4 text-[#2E7D32] dark:text-emerald-400" />
+            </div>
+            <div className="mt-2 flex items-baseline justify-between gap-2">
+              <p className="font-mono-num text-2xl font-bold text-slate-900 dark:text-white">
+                {perf.currentBagPurityPct !== null ? `${perf.currentBagPurityPct.toFixed(1)}%` : '—'}
+              </p>
+              {perf.currentBagPurityCategory && (
+                <span
+                  className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${
+                    PURITY_BADGE_STYLES[perf.currentBagPurityCategory]
+                  }`}
+                >
+                  {perf.currentBagPurityCategory}
+                </span>
+              )}
+            </div>
+            <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+              Accepted ÷ Total Verified Bag Weight × 100
             </p>
-            {perf.currentBagPurityCategory && (
-              <span
-                className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${
-                  PURITY_BADGE_STYLES[perf.currentBagPurityCategory]
-                }`}
-              >
-                {perf.currentBagPurityCategory}
-              </span>
-            )}
           </div>
-          <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-            Accepted ÷ Total Verified Bag Weight × 100
-          </p>
-        </div>
+        </InfoPopover>
 
         {/* 2. Average Purity (Weight-Based) */}
-        <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4 dark:border-slate-800 dark:bg-slate-800/40">
+        <div className="eco-card rounded-xl border border-slate-200 bg-slate-50/60 p-4 dark:border-slate-800 dark:bg-slate-800/40">
           <div className="flex items-center justify-between text-xs font-semibold text-slate-500 dark:text-slate-400">
             <span>Average Purity (Weight-Based)</span>
             <Scale className="h-4 w-4 text-[#1565C0] dark:text-blue-400" />
@@ -223,26 +243,45 @@ export const MyRecyclingPerformance: React.FC<MyRecyclingPerformanceProps> = ({
         </div>
 
         {/* 3. Current Clean Bag Streak */}
-        <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4 dark:border-slate-800 dark:bg-slate-800/40">
-          <div className="flex items-center justify-between text-xs font-semibold text-slate-500 dark:text-slate-400">
-            <span>Current Clean Bag Streak</span>
-            <Flame className="h-4 w-4 text-amber-500" />
-          </div>
-          <div className="mt-2 flex items-baseline justify-between gap-2">
-            <p className="font-mono-num text-2xl font-bold text-slate-900 dark:text-white">
-              {perf.currentCleanStreak} bags
+        <InfoPopover
+          ariaLabel="Clean Bag Streak details"
+          align="right"
+          content={
+            <div className="space-y-1.5">
+              <div className="font-bold text-slate-900 dark:text-white">Clean Bag Streak Progress</div>
+              <div className="flex justify-between"><span className="text-slate-500">Current Streak:</span><span className="font-mono font-bold">{perf.currentCleanStreak} bags</span></div>
+              <div className="flex justify-between"><span className="text-slate-500">Longest Streak:</span><span className="font-mono font-bold">{perf.longestCleanStreak} bags</span></div>
+              <div className="flex justify-between"><span className="text-slate-500">Next Badge Milestone:</span><span className="font-mono font-bold text-amber-600">{nextMilestone} clean bags</span></div>
+              <div className="flex justify-between border-t border-slate-200 pt-1 dark:border-slate-700">
+                <span className="text-slate-500">Clean Bags Needed:</span>
+                <span className="font-mono font-bold text-emerald-700 dark:text-emerald-400">
+                  {Math.max(0, nextMilestone - perf.currentCleanStreak)} more
+                </span>
+              </div>
+            </div>
+          }
+        >
+          <div className="eco-card cursor-pointer rounded-xl border border-slate-200 bg-slate-50/60 p-4 dark:border-slate-800 dark:bg-slate-800/40">
+            <div className="flex items-center justify-between text-xs font-semibold text-slate-500 dark:text-slate-400">
+              <span>Current Clean Bag Streak</span>
+              <Flame className="h-4 w-4 text-amber-500" />
+            </div>
+            <div className="mt-2 flex items-baseline justify-between gap-2">
+              <p className="font-mono-num text-2xl font-bold text-slate-900 dark:text-white">
+                {perf.currentCleanStreak} bags
+              </p>
+              <span className="text-[11px] font-bold text-amber-700 dark:text-amber-400">
+                Next milestone: {nextMilestone}
+              </span>
+            </div>
+            <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+              Consecutive verified bags with ≥{config.cleanThresholdPct}% purity
             </p>
-            <span className="text-[11px] font-bold text-amber-700 dark:text-amber-400">
-              Next milestone: {nextMilestone}
-            </span>
           </div>
-          <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-            Consecutive verified bags with ≥{config.cleanThresholdPct}% purity
-          </p>
-        </div>
+        </InfoPopover>
 
         {/* 4. Longest Clean Bag Streak */}
-        <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4 dark:border-slate-800 dark:bg-slate-800/40">
+        <div className="eco-card rounded-xl border border-slate-200 bg-slate-50/60 p-4 dark:border-slate-800 dark:bg-slate-800/40">
           <div className="flex items-center justify-between text-xs font-semibold text-slate-500 dark:text-slate-400">
             <span>Longest Clean Bag Streak</span>
             <Trophy className="h-4 w-4 text-amber-600 dark:text-amber-400" />
@@ -264,7 +303,7 @@ export const MyRecyclingPerformance: React.FC<MyRecyclingPerformanceProps> = ({
         </div>
 
         {/* 5. Total Bags Recycled */}
-        <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4 dark:border-slate-800 dark:bg-slate-800/40">
+        <div className="eco-card rounded-xl border border-slate-200 bg-slate-50/60 p-4 dark:border-slate-800 dark:bg-slate-800/40">
           <div className="flex items-center justify-between text-xs font-semibold text-slate-500 dark:text-slate-400">
             <span>Total Bags Recycled</span>
             <Package className="h-4 w-4 text-[#2E7D32] dark:text-emerald-400" />
@@ -279,7 +318,7 @@ export const MyRecyclingPerformance: React.FC<MyRecyclingPerformanceProps> = ({
         </div>
 
         {/* 6. Total Clean Bags */}
-        <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4 dark:border-slate-800 dark:bg-slate-800/40">
+        <div className="eco-card rounded-xl border border-slate-200 bg-slate-50/60 p-4 dark:border-slate-800 dark:bg-slate-800/40">
           <div className="flex items-center justify-between text-xs font-semibold text-slate-500 dark:text-slate-400">
             <span>Total Clean Bags</span>
             <ShieldCheck className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
@@ -298,7 +337,7 @@ export const MyRecyclingPerformance: React.FC<MyRecyclingPerformanceProps> = ({
         </div>
 
         {/* 7. Total Recycled Weight */}
-        <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4 dark:border-slate-800 dark:bg-slate-800/40">
+        <div className="eco-card rounded-xl border border-slate-200 bg-slate-50/60 p-4 dark:border-slate-800 dark:bg-slate-800/40">
           <div className="flex items-center justify-between text-xs font-semibold text-slate-500 dark:text-slate-400">
             <span>Total Recycled Weight (Accepted)</span>
             <Leaf className="h-4 w-4 text-[#2E7D32] dark:text-emerald-400" />
@@ -314,7 +353,7 @@ export const MyRecyclingPerformance: React.FC<MyRecyclingPerformanceProps> = ({
         </div>
 
         {/* 8. Total Money Earned */}
-        <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4 dark:border-slate-800 dark:bg-slate-800/40">
+        <div className="eco-card rounded-xl border border-slate-200 bg-slate-50/60 p-4 dark:border-slate-800 dark:bg-slate-800/40">
           <div className="flex items-center justify-between text-xs font-semibold text-slate-500 dark:text-slate-400">
             <span>Total Money Earned (Recycling)</span>
             <IndianRupee className="h-4 w-4 text-[#2E7D32] dark:text-emerald-400" />
@@ -328,19 +367,33 @@ export const MyRecyclingPerformance: React.FC<MyRecyclingPerformanceProps> = ({
         </div>
 
         {/* 9. Available Wallet Balance */}
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-4 dark:border-emerald-800/60 dark:bg-emerald-950/30">
-          <div className="flex items-center justify-between text-xs font-semibold text-emerald-800 dark:text-emerald-300">
-            <span>Available Wallet Balance</span>
-            <Wallet className="h-4 w-4 text-[#2E7D32] dark:text-emerald-400" />
+        <InfoPopover
+          ariaLabel="Wallet Balance breakdown"
+          align="right"
+          content={
+            <div className="space-y-1.5">
+              <div className="font-bold text-slate-900 dark:text-white">Wallet Summary</div>
+              <div className="flex justify-between"><span className="text-slate-500">Available Balance:</span><span className="font-mono font-bold text-emerald-700 dark:text-emerald-400">₹{perf.availableBalanceInr.toFixed(2)}</span></div>
+              <div className="flex justify-between"><span className="text-slate-500">Pending Bags Est.:</span><span className="font-mono font-bold">₹{perf.pendingRewardsInr.toFixed(2)}</span></div>
+              <div className="flex justify-between"><span className="text-slate-500">Reserved Withdrawals:</span><span className="font-mono font-bold">₹{reservedBalance.toFixed(2)}</span></div>
+              <div className="flex justify-between border-t border-slate-200 pt-1 dark:border-slate-700"><span className="text-slate-500">Total Earned:</span><span className="font-mono font-bold">₹{perf.lifetimeEarningsInr.toFixed(2)}</span></div>
+            </div>
+          }
+        >
+          <div className="eco-card cursor-pointer rounded-xl border border-emerald-200 bg-emerald-50/70 p-4 dark:border-emerald-800/60 dark:bg-emerald-950/30">
+            <div className="flex items-center justify-between text-xs font-semibold text-emerald-800 dark:text-emerald-300">
+              <span>Available Wallet Balance</span>
+              <Wallet className="h-4 w-4 text-[#2E7D32] dark:text-emerald-400" />
+            </div>
+            <p className="font-mono-num mt-2 text-2xl font-bold text-slate-900 dark:text-white">
+              ₹{perf.availableBalanceInr.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            </p>
+            <p className="mt-1 text-[11px] text-emerald-800/80 dark:text-emerald-300/80">
+              Withdrawn ₹{perf.totalWithdrawnInr.toFixed(2)}
+              {reservedBalance > 0 ? ` · Reserved ₹${reservedBalance.toFixed(2)}` : ''} · Pending bag est: +₹{perf.pendingRewardsInr.toFixed(2)}
+            </p>
           </div>
-          <p className="font-mono-num mt-2 text-2xl font-bold text-slate-900 dark:text-white">
-            ₹{perf.availableBalanceInr.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-          </p>
-          <p className="mt-1 text-[11px] text-emerald-800/80 dark:text-emerald-300/80">
-            Withdrawn ₹{perf.totalWithdrawnInr.toFixed(2)}
-            {reservedBalance > 0 ? ` · Reserved ₹${reservedBalance.toFixed(2)}` : ''} · Pending bag est: +₹{perf.pendingRewardsInr.toFixed(2)}
-          </p>
-        </div>
+        </InfoPopover>
       </div>
 
       {/* Graphs Row: Purity Improvement Graph + Monthly Recycling Weight Graph */}
@@ -462,7 +515,7 @@ export const MyRecyclingPerformance: React.FC<MyRecyclingPerformanceProps> = ({
           <div className="mt-3">
             <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
               <div
-                className="h-full rounded-full bg-gradient-to-r from-amber-500 to-emerald-500 transition-all duration-300"
+                className="eco-progress-bar h-full rounded-full bg-gradient-to-r from-amber-500 to-emerald-500"
                 style={{ width: `${progressPct}%` }}
               />
             </div>
@@ -477,13 +530,13 @@ export const MyRecyclingPerformance: React.FC<MyRecyclingPerformanceProps> = ({
               return (
                 <div
                   key={milestone}
-                  className={`flex flex-col items-center rounded-lg border p-2 text-center ${
+                  className={`eco-card flex flex-col items-center rounded-lg border p-2 text-center ${
                     unlocked
                       ? 'border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-700 dark:bg-amber-950/50 dark:text-amber-200'
                       : 'border-slate-200 bg-slate-50 text-slate-400 dark:border-slate-800 dark:bg-slate-800/40 dark:text-slate-500'
                   }`}
                 >
-                  <Trophy className={`h-4 w-4 ${unlocked ? 'text-amber-500' : 'opacity-40'}`} />
+                  <Trophy className={`h-4 w-4 transition-transform duration-200 ${unlocked ? 'text-amber-500 hover:scale-110' : 'opacity-40'}`} />
                   <span className="mt-1 text-xs font-extrabold">{milestone}</span>
                   <span className="text-[9px] font-semibold">{unlocked ? 'Unlocked' : 'Badge'}</span>
                 </div>
@@ -516,7 +569,7 @@ export const MyRecyclingPerformance: React.FC<MyRecyclingPerformanceProps> = ({
                   </div>
                   <div className="mt-1 h-2 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
                     <div
-                      className={`h-full rounded-full ${CATEGORY_COLORS[cat] || 'bg-emerald-500'}`}
+                      className={`eco-progress-bar h-full rounded-full ${CATEGORY_COLORS[cat] || 'bg-emerald-500'}`}
                       style={{ width: `${widthPct}%` }}
                     />
                   </div>

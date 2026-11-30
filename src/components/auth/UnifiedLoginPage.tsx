@@ -303,7 +303,7 @@ export const UnifiedLoginPage: React.FC<UnifiedLoginPageProps> = ({
                   <button
                     type="submit"
                     disabled={loading || rateLimit.isLocked}
-                    className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[#2E7D32] px-4 py-2.5 text-sm font-bold text-white shadow-sm transition-all hover:bg-emerald-800 focus:outline-none focus:ring-2 focus:ring-[#2E7D32]/40 disabled:opacity-60 disabled:cursor-not-allowed"
+                    className="group eco-btn flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[#2E7D32] px-4 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-emerald-800 focus:outline-none focus:ring-2 focus:ring-[#2E7D32]/40 disabled:opacity-60 disabled:cursor-not-allowed"
                   >
                     {loading ? (
                       <div className="flex items-center gap-2">
@@ -320,7 +320,7 @@ export const UnifiedLoginPage: React.FC<UnifiedLoginPageProps> = ({
                     ) : (
                       <>
                         <span>{language === 'hi' ? 'डैशबोर्ड में साइन इन करें' : 'Sign In to Dashboard'}</span>
-                        <ArrowRight className="h-4 w-4" />
+                        <ArrowRight className="h-4 w-4 transition-transform duration-200 group-hover:translate-x-1" />
                       </>
                     )}
                   </button>

@@ -34,6 +34,7 @@ import {
   getBagColorRatePerKg,
   getPurityQualityFactor,
 } from '../utils/recyclingPerformance';
+import { AnimatedMetricValue, InfoPopover } from './common/InteractiveUI';
 
 interface AiPurityDemoProps {
   language: Language;
@@ -419,9 +420,9 @@ export const AiPurityDemo: React.FC<AiPurityDemoProps> = ({ language }) => {
           {!imageDataUrl ? (
             <label
               onClick={() => fileInputRef.current?.click()}
-              className="flex min-h-[260px] cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50/70 p-6 text-center transition hover:border-[#2E7D32] hover:bg-emerald-50/40 dark:border-slate-700 dark:bg-slate-800/40 dark:hover:border-emerald-500"
+              className="group eco-card flex min-h-[260px] cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50/70 p-6 text-center hover:border-[#2E7D32] hover:bg-emerald-50/40 dark:border-slate-700 dark:bg-slate-800/40 dark:hover:border-emerald-500"
             >
-              <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-100 text-[#2E7D32] dark:bg-emerald-950 dark:text-emerald-400">
+              <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-100 text-[#2E7D32] transition-transform duration-200 group-hover:scale-110 dark:bg-emerald-950 dark:text-emerald-400">
                 <Upload className="h-7 w-7" />
               </div>
               <p className="mt-4 text-sm font-bold text-slate-900 dark:text-white">
@@ -430,7 +431,7 @@ export const AiPurityDemo: React.FC<AiPurityDemoProps> = ({ language }) => {
               <p className="mt-1 max-w-sm text-xs text-slate-500 dark:text-slate-400">
                 Supports JPG, JPEG, and PNG up to 8 MB. Ensure items inside the bag are clearly visible under good lighting.
               </p>
-              <span className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white dark:bg-emerald-600">
+              <span className="eco-btn mt-4 inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white dark:bg-emerald-600">
                 <Camera className="h-3.5 w-3.5" />
                 Choose Bag Image
               </span>
@@ -466,9 +467,9 @@ export const AiPurityDemo: React.FC<AiPurityDemoProps> = ({ language }) => {
                 type="button"
                 disabled={workflowState === 'analyzing'}
                 onClick={() => setBagColor('green')}
-                className={`flex min-h-[48px] items-center justify-between rounded-xl border px-3.5 py-2.5 text-left text-xs font-bold transition ${
+                className={`eco-btn flex min-h-[48px] items-center justify-between rounded-xl border px-3.5 py-2.5 text-left text-xs font-bold ${
                   bagColor === 'green'
-                    ? 'border-[#2E7D32] bg-[#2E7D32] text-white shadow-xs'
+                    ? 'border-[#2E7D32] bg-[#2E7D32] text-white ring-2 ring-emerald-500/30 shadow-xs'
                     : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
                 }`}
               >
@@ -485,9 +486,9 @@ export const AiPurityDemo: React.FC<AiPurityDemoProps> = ({ language }) => {
                 type="button"
                 disabled={workflowState === 'analyzing'}
                 onClick={() => setBagColor('blue')}
-                className={`flex min-h-[48px] items-center justify-between rounded-xl border px-3.5 py-2.5 text-left text-xs font-bold transition ${
+                className={`eco-btn flex min-h-[48px] items-center justify-between rounded-xl border px-3.5 py-2.5 text-left text-xs font-bold ${
                   bagColor === 'blue'
-                    ? 'border-[#1565C0] bg-[#1565C0] text-white shadow-xs'
+                    ? 'border-[#1565C0] bg-[#1565C0] text-white ring-2 ring-blue-500/30 shadow-xs'
                     : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
                 }`}
               >
@@ -558,7 +559,7 @@ export const AiPurityDemo: React.FC<AiPurityDemoProps> = ({ language }) => {
             type="button"
             onClick={handleRunAiCheck}
             disabled={!imageDataUrl || workflowState === 'analyzing'}
-            className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-[#2E7D32] px-5 py-3 text-sm font-bold text-white shadow-xs transition hover:bg-[#256628] disabled:cursor-not-allowed disabled:opacity-50"
+            className="group eco-btn flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-[#2E7D32] px-5 py-3 text-sm font-bold text-white shadow-xs hover:bg-[#256628] disabled:cursor-not-allowed disabled:opacity-50"
           >
             {workflowState === 'analyzing' ? (
               <>
@@ -640,7 +641,7 @@ export const AiPurityDemo: React.FC<AiPurityDemoProps> = ({ language }) => {
           {/* STATE 4 / STATE 6: AI BAG ANALYSIS RESULTS + REWARD BREAKDOWN */}
           {analysisResult && (
             <>
-              <section className="space-y-5 rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 dark:border-slate-800 dark:bg-slate-900">
+              <section className="eco-slide-in eco-card space-y-5 rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 dark:border-slate-800 dark:bg-slate-900">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3 dark:border-slate-800">
                   <div className="flex items-center gap-2">
                     <span className="text-xs font-extrabold uppercase tracking-wider text-slate-700 dark:text-slate-200">
@@ -660,12 +661,12 @@ export const AiPurityDemo: React.FC<AiPurityDemoProps> = ({ language }) => {
 
                 {/* Clear Separation: Overall Bag Purity vs AI Detection Confidence */}
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-4 dark:border-emerald-900/50 dark:bg-emerald-950/30">
+                  <div className="eco-card rounded-xl border border-emerald-200 bg-emerald-50/60 p-4 dark:border-emerald-900/50 dark:bg-emerald-950/30">
                     <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-300">
                       Overall Bag Purity ({analysisResult.purityCategory})
                     </p>
                     <p className="font-mono-num mt-1 text-3xl font-extrabold text-slate-900 dark:text-white">
-                      {analysisResult.purityPct.toFixed(1)}%
+                      <AnimatedMetricValue value={analysisResult.purityPct} decimals={1} suffix="%" />
                     </p>
                     <p className="mt-1 text-[11px] text-slate-600 dark:text-slate-400">
                       {analysisResult.weightMeasurementSource === 'measured_input'
@@ -854,10 +855,25 @@ export const AiPurityDemo: React.FC<AiPurityDemoProps> = ({ language }) => {
 
                 <div className="mt-3 divide-y divide-slate-200 dark:divide-slate-800">
                   {analysisResult.detectedItems.map((item, idx) => (
-                    <div
+                    <InfoPopover
                       key={`${item.nameEn}-${idx}`}
-                      className="flex flex-col gap-2 py-3 sm:flex-row sm:items-start sm:justify-between"
+                      align="right"
+                      ariaLabel={`Details for ${item.nameEn}`}
+                      content={
+                        <div className="space-y-1.5">
+                          <div className="font-bold text-slate-900 dark:text-white">{language === 'hi' ? item.nameHi : item.nameEn}</div>
+                          <div className="flex justify-between"><span className="text-slate-500">Classification:</span><span className={item.isCorrectForBag ? 'font-bold text-emerald-600' : 'font-bold text-rose-600'}>{item.isCorrectForBag ? 'Accepted' : 'Contaminant'}</span></div>
+                          <div className="flex justify-between"><span className="text-slate-500">Detection Confidence:</span><span className="font-mono font-bold text-indigo-600">{item.confidencePct}%</span></div>
+                          {item.estimatedSharePct !== undefined && (
+                            <div className="flex justify-between"><span className="text-slate-500">Visual Bag Share:</span><span className="font-mono font-bold">{item.estimatedSharePct}%</span></div>
+                          )}
+                          {item.segmentRegion && (
+                            <div className="flex justify-between"><span className="text-slate-500">Location in Photo:</span><span className="font-semibold capitalize">{item.segmentRegion}</span></div>
+                          )}
+                        </div>
+                      }
                     >
+                      <div className="eco-row-hover flex cursor-pointer flex-col gap-2 rounded-lg px-2 py-3 hover:bg-slate-50 sm:flex-row sm:items-start sm:justify-between dark:hover:bg-slate-800/50">
                       <div className="flex items-start gap-2.5">
                         {item.isCorrectForBag ? (
                           <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-[#2E7D32] dark:text-emerald-400" />
@@ -907,6 +923,7 @@ export const AiPurityDemo: React.FC<AiPurityDemoProps> = ({ language }) => {
                         )}
                       </div>
                     </div>
+                    </InfoPopover>
                   ))}
                 </div>
               </section>

@@ -335,7 +335,7 @@ export const WorkerDashboard: React.FC<WorkerDashboardProps> = ({
             setTaskFilter('all');
             setActiveTab('tasks');
           }}
-          className="cursor-pointer rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs transition-all hover:border-[#2E7D32] hover:shadow-md dark:border-slate-800 dark:bg-slate-900"
+          className="eco-card cursor-pointer rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs hover:border-[#2E7D32] dark:border-slate-800 dark:bg-slate-900"
         >
           <div className="flex items-center justify-between text-slate-500 dark:text-slate-400">
             <span className="text-xs font-semibold">Assigned Tasks</span>
@@ -354,7 +354,7 @@ export const WorkerDashboard: React.FC<WorkerDashboardProps> = ({
             setTaskFilter('pending');
             setActiveTab('tasks');
           }}
-          className="cursor-pointer rounded-2xl border border-amber-200 bg-amber-50/50 p-4 shadow-2xs transition-all hover:border-amber-500 hover:shadow-md dark:border-amber-900/40 dark:bg-amber-950/20"
+          className="eco-card cursor-pointer rounded-2xl border border-amber-200 bg-amber-50/50 p-4 shadow-2xs hover:border-amber-500 dark:border-amber-900/40 dark:bg-amber-950/20"
         >
           <div className="flex items-center justify-between text-amber-800 dark:text-amber-300">
             <span className="text-xs font-bold">Pending Action</span>
@@ -373,7 +373,7 @@ export const WorkerDashboard: React.FC<WorkerDashboardProps> = ({
             setTaskFilter('in_progress');
             setActiveTab('tasks');
           }}
-          className="cursor-pointer rounded-2xl border border-blue-200 bg-blue-50/50 p-4 shadow-2xs transition-all hover:border-blue-500 hover:shadow-md dark:border-blue-900/40 dark:bg-blue-950/20"
+          className="eco-card cursor-pointer rounded-2xl border border-blue-200 bg-blue-50/50 p-4 shadow-2xs hover:border-blue-500 dark:border-blue-900/40 dark:bg-blue-950/20"
         >
           <div className="flex items-center justify-between text-blue-800 dark:text-blue-300">
             <span className="text-xs font-bold">In Progress</span>
@@ -392,7 +392,7 @@ export const WorkerDashboard: React.FC<WorkerDashboardProps> = ({
             setTaskFilter('resolved');
             setActiveTab('tasks');
           }}
-          className="cursor-pointer rounded-2xl border border-emerald-200 bg-emerald-50/50 p-4 shadow-2xs transition-all hover:border-emerald-500 hover:shadow-md dark:border-emerald-900/40 dark:bg-emerald-950/20"
+          className="eco-card cursor-pointer rounded-2xl border border-emerald-200 bg-emerald-50/50 p-4 shadow-2xs hover:border-emerald-500 dark:border-emerald-900/40 dark:bg-emerald-950/20"
         >
           <div className="flex items-center justify-between text-emerald-800 dark:text-emerald-300">
             <span className="text-xs font-bold">Completed Tasks</span>
@@ -1175,8 +1175,8 @@ export const WorkerDashboard: React.FC<WorkerDashboardProps> = ({
 
       {/* ===================== UPDATE TASK STATUS MODAL ===================== */}
       {selectedTask && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-slate-900">
+        <div className="eco-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
+          <div className="eco-modal-panel w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-slate-900">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3 dark:border-slate-800">
               <div>
                 <h3 className="font-display text-lg font-bold text-slate-900 dark:text-white">
@@ -1298,8 +1298,8 @@ export const WorkerDashboard: React.FC<WorkerDashboardProps> = ({
         const meetsClean = previewPurity >= rewardConfig.cleanThresholdPct;
 
         return (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
-            <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-slate-900 max-h-[90vh] overflow-y-auto">
+          <div className="eco-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
+            <div className="eco-modal-panel w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-slate-900 max-h-[90vh] overflow-y-auto">
               <div className="flex items-center justify-between border-b border-slate-100 pb-3 dark:border-slate-800">
                 <div>
                   <h3 className="font-display text-lg font-bold text-slate-900 dark:text-white">
