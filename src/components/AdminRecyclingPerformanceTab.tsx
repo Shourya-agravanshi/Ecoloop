@@ -25,6 +25,8 @@ import {
   calculateBagPurity,
   classifyPurity,
   computeResidentPerformance,
+  DEFAULT_CLASSIFICATION_RULES,
+  DEFAULT_PAYOUT_BANDS,
   WASTE_CATEGORIES,
   WASTE_CATEGORY_LABELS,
 } from '../utils/recyclingPerformance';
@@ -76,6 +78,30 @@ export const AdminRecyclingPerformanceTab: React.FC<AdminRecyclingPerformanceTab
   const [eligibilityMinPct, setEligibilityMinPct] = useState(
     String(rewardConfig.rewardEligibilityMinPurityPct)
   );
+  const [fullMinPct, setFullMinPct] = useState(
+    String(rewardConfig.payoutBands?.fullMinPct ?? DEFAULT_PAYOUT_BANDS.fullMinPct)
+  );
+  const [fullMultiplier, setFullMultiplier] = useState(
+    String(rewardConfig.payoutBands?.fullMultiplier ?? DEFAULT_PAYOUT_BANDS.fullMultiplier)
+  );
+  const [reducedMinPct, setReducedMinPct] = useState(
+    String(rewardConfig.payoutBands?.reducedMinPct ?? DEFAULT_PAYOUT_BANDS.reducedMinPct)
+  );
+  const [reducedMultiplier, setReducedMultiplier] = useState(
+    String(rewardConfig.payoutBands?.reducedMultiplier ?? DEFAULT_PAYOUT_BANDS.reducedMultiplier)
+  );
+  const [lowMinPct, setLowMinPct] = useState(
+    String(rewardConfig.payoutBands?.lowMinPct ?? DEFAULT_PAYOUT_BANDS.lowMinPct)
+  );
+  const [lowMultiplier, setLowMultiplier] = useState(
+    String(rewardConfig.payoutBands?.lowMultiplier ?? DEFAULT_PAYOUT_BANDS.lowMultiplier)
+  );
+  const [greenRulesText, setGreenRulesText] = useState(
+    (rewardConfig.classificationRules?.greenAllowed || DEFAULT_CLASSIFICATION_RULES.greenAllowed).join(', ')
+  );
+  const [blueRulesText, setBlueRulesText] = useState(
+    (rewardConfig.classificationRules?.blueAllowed || DEFAULT_CLASSIFICATION_RULES.blueAllowed).join(', ')
+  );
   const [savingConfig, setSavingConfig] = useState(false);
 
   // Sync inputs when backend rewardConfig updates
@@ -87,6 +113,20 @@ export const AdminRecyclingPerformanceTab: React.FC<AdminRecyclingPerformanceTab
     setGoodThresholdPct(String(rewardConfig.goodThresholdPct));
     setAverageThresholdPct(String(rewardConfig.averageThresholdPct));
     setEligibilityMinPct(String(rewardConfig.rewardEligibilityMinPurityPct));
+    setFullMinPct(String(rewardConfig.payoutBands?.fullMinPct ?? DEFAULT_PAYOUT_BANDS.fullMinPct));
+    setFullMultiplier(String(rewardConfig.payoutBands?.fullMultiplier ?? DEFAULT_PAYOUT_BANDS.fullMultiplier));
+    setReducedMinPct(String(rewardConfig.payoutBands?.reducedMinPct ?? DEFAULT_PAYOUT_BANDS.reducedMinPct));
+    setReducedMultiplier(
+      String(rewardConfig.payoutBands?.reducedMultiplier ?? DEFAULT_PAYOUT_BANDS.reducedMultiplier)
+    );
+    setLowMinPct(String(rewardConfig.payoutBands?.lowMinPct ?? DEFAULT_PAYOUT_BANDS.lowMinPct));
+    setLowMultiplier(String(rewardConfig.payoutBands?.lowMultiplier ?? DEFAULT_PAYOUT_BANDS.lowMultiplier));
+    setGreenRulesText(
+      (rewardConfig.classificationRules?.greenAllowed || DEFAULT_CLASSIFICATION_RULES.greenAllowed).join(', ')
+    );
+    setBlueRulesText(
+      (rewardConfig.classificationRules?.blueAllowed || DEFAULT_CLASSIFICATION_RULES.blueAllowed).join(', ')
+    );
   }, [rewardConfig]);
 
   // Bag Audit Filter & Modal
@@ -104,6 +144,12 @@ export const AdminRecyclingPerformanceTab: React.FC<AdminRecyclingPerformanceTab
     if (savingConfig) return;
     setSavingConfig(true);
     try {
+      const parseRuleList = (raw: string) =>
+        raw
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean);
+
       const res = await onSaveRewardConfig({
         greenBagRateInrPerKg: Number(greenBagRate),
         blueBagRateInrPerKg: Number(blueBagRate),
@@ -112,6 +158,18 @@ export const AdminRecyclingPerformanceTab: React.FC<AdminRecyclingPerformanceTab
         goodThresholdPct: Number(goodThresholdPct),
         averageThresholdPct: Number(averageThresholdPct),
         rewardEligibilityMinPurityPct: Number(eligibilityMinPct),
+        payoutBands: {
+          fullMinPct: Number(fullMinPct),
+          fullMultiplier: Number(fullMultiplier),
+          reducedMinPct: Number(reducedMinPct),
+          reducedMultiplier: Number(reducedMultiplier),
+          lowMinPct: Number(lowMinPct),
+          lowMultiplier: Number(lowMultiplier),
+        },
+        classificationRules: {
+          greenAllowed: parseRuleList(greenRulesText),
+          blueAllowed: parseRuleList(blueRulesText),
+        },
       });
       if (res.success) {
         onShowToast('Purity thresholds & recycling reward structure updated and synced across devices.');
@@ -257,7 +315,7 @@ export const AdminRecyclingPerformanceTab: React.FC<AdminRecyclingPerformanceTab
               <span>Configure Purity Thresholds &amp; Bag Color Rates</span>
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Payouts calculate purely from verified accepted kg × Green/Blue rate × quality factor (≥90% 1.0× · 60–89% 0.5× · 40–59% 0.1×).
+              Payouts calculate uniformly from Total Measured kg × Green/Blue bag rate × Purity Band Multiplier (no double penalization).
             </p>
           </div>
         </div>
@@ -362,8 +420,113 @@ export const AdminRecyclingPerformanceTab: React.FC<AdminRecyclingPerformanceTab
                 </label>
               </div>
               <div className="rounded-lg bg-white/80 p-3 text-[11px] text-slate-600 dark:bg-slate-900/60 dark:text-slate-300">
-                <span className="font-bold">Quality Multipliers:</span> ≥{excellentThresholdPct}% = <strong>1.0× Full Pay</strong> · 60–89% = <strong>0.5× Half Pay</strong> · {eligibilityMinPct}–59% = <strong>0.1× Minimal</strong> · &lt;{eligibilityMinPct}% = <strong>₹0</strong>
+                <span className="font-bold">Quality Multipliers:</span> ≥{fullMinPct}% = <strong>{fullMultiplier}× Full Pay</strong> · {reducedMinPct}–{Number(fullMinPct) - 1}% = <strong>{reducedMultiplier}× Reduced Pay</strong> · {lowMinPct}–{Number(reducedMinPct) - 1}% = <strong>{lowMultiplier}× Low</strong> · &lt;{lowMinPct}% = <strong>0×</strong>
               </div>
+            </div>
+          </div>
+
+          {/* Configurable Payout Bands & Bag Classification Rules */}
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            <div className="rounded-xl border border-slate-200 bg-slate-50/50 p-4 space-y-2.5 dark:border-slate-800 dark:bg-slate-800/40">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
+                Payout Bands &amp; Multipliers
+              </h3>
+              <div className="grid grid-cols-2 gap-2 text-xs">
+                <label className="block">
+                  <span className="text-[11px] font-semibold text-slate-500">Full Pay Min %</span>
+                  <input
+                    type="number"
+                    min="0"
+                    max="100"
+                    value={fullMinPct}
+                    onChange={(e) => setFullMinPct(e.target.value)}
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                  />
+                </label>
+                <label className="block">
+                  <span className="text-[11px] font-semibold text-slate-500">Full Multiplier (×)</span>
+                  <input
+                    type="number"
+                    step="0.05"
+                    min="0"
+                    value={fullMultiplier}
+                    onChange={(e) => setFullMultiplier(e.target.value)}
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                  />
+                </label>
+                <label className="block">
+                  <span className="text-[11px] font-semibold text-slate-500">Reduced Pay Min %</span>
+                  <input
+                    type="number"
+                    min="0"
+                    max="100"
+                    value={reducedMinPct}
+                    onChange={(e) => setReducedMinPct(e.target.value)}
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                  />
+                </label>
+                <label className="block">
+                  <span className="text-[11px] font-semibold text-slate-500">Reduced Multiplier (×)</span>
+                  <input
+                    type="number"
+                    step="0.05"
+                    min="0"
+                    value={reducedMultiplier}
+                    onChange={(e) => setReducedMultiplier(e.target.value)}
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                  />
+                </label>
+                <label className="block">
+                  <span className="text-[11px] font-semibold text-slate-500">Low Pay Min %</span>
+                  <input
+                    type="number"
+                    min="0"
+                    max="100"
+                    value={lowMinPct}
+                    onChange={(e) => setLowMinPct(e.target.value)}
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                  />
+                </label>
+                <label className="block">
+                  <span className="text-[11px] font-semibold text-slate-500">Low Multiplier (×)</span>
+                  <input
+                    type="number"
+                    step="0.05"
+                    min="0"
+                    value={lowMultiplier}
+                    onChange={(e) => setLowMultiplier(e.target.value)}
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                  />
+                </label>
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-slate-200 bg-slate-50/50 p-4 space-y-2.5 dark:border-slate-800 dark:bg-slate-800/40">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
+                AI Segregation Classification Rules (Comma-Separated)
+              </h3>
+              <label className="block text-xs">
+                <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
+                  Green Bag Accepted Biodegradable Items
+                </span>
+                <textarea
+                  rows={2}
+                  value={greenRulesText}
+                  onChange={(e) => setGreenRulesText(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-emerald-200 bg-white p-2 text-xs dark:border-emerald-900/60 dark:bg-slate-900 dark:text-white"
+                />
+              </label>
+              <label className="block text-xs">
+                <span className="text-[11px] font-bold text-blue-700 dark:text-blue-300">
+                  Blue Bag Accepted Dry Recyclables
+                </span>
+                <textarea
+                  rows={2}
+                  value={blueRulesText}
+                  onChange={(e) => setBlueRulesText(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-blue-200 bg-white p-2 text-xs dark:border-blue-900/60 dark:bg-slate-900 dark:text-white"
+                />
+              </label>
             </div>
           </div>
 

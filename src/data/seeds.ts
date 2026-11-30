@@ -767,6 +767,7 @@ function seedVerifiedBag(params: {
   const isCleanBag = purityPct >= DEFAULT_REWARD_CONFIG.cleanThresholdPct;
   const { breakdown, milestoneUnlocked } = calculateBagReward({
     bagColor: params.bagColor,
+    measuredWeightKg: params.measuredWeightKg,
     acceptedWeightKg: params.acceptedWeightKg,
     purityPct,
     wasteCategory: params.wasteCategory,

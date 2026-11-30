@@ -1,6 +1,14 @@
 import crypto from 'node:crypto';
 import express, { NextFunction, Request, Response } from 'express';
 import type { AuthUser, LeaderboardPeriod, UserRole, WithdrawalStatus } from '../src/types.js';
+import {
+  AiServiceError,
+  buildStructuredBagAnalysis,
+  defaultGeminiVisionAnalyzer,
+  parseAndValidateImageDataUrl,
+  type RawVisionDetection,
+  type VisionAnalyzerFn,
+} from './aiVision.js';
 import { backendDb as defaultDb, BackendDatabase } from './db.js';
 import { eventHub } from './events.js';
 
@@ -11,11 +19,15 @@ interface AuthenticatedRequest extends Request {
 
 const GATEWAY_WEBHOOK_SECRET = process.env.PAYOUT_GATEWAY_SECRET || 'ecoloop-dev-npci-gateway-secret';
 
-export function createApp(db: BackendDatabase = defaultDb) {
+export function createApp(
+  db: BackendDatabase = defaultDb,
+  options?: { visionAnalyzer?: VisionAnalyzerFn }
+) {
   const app = express();
+  const visionAnalyzer = options?.visionAnalyzer || defaultGeminiVisionAnalyzer;
 
-  app.use(express.json({ limit: '10mb' }));
-  app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+  app.use(express.json({ limit: '15mb' }));
+  app.use(express.urlencoded({ extended: true, limit: '15mb' }));
 
   // Prevent stale API caching across proxies, CDNs, desktop & mobile browsers
   app.use('/api', (req, res, next) => {
@@ -714,6 +726,147 @@ export function createApp(db: BackendDatabase = defaultDb) {
     res.json({ success: true, bag: updated, revision: db.getRevision() });
   });
 
+  // ================= AI VISION BAG PURITY ANALYSIS & RECLASSIFICATION =================
+  app.post('/api/ai/analyze-bag', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const body = req.body || {};
+    const bagColor = body.bagColor === 'green' ? 'green' : body.bagColor === 'blue' ? 'blue' : null;
+    if (!bagColor) {
+      return res.status(400).json({
+        success: false,
+        code: 'INVALID_BAG_COLOR',
+        error: "bagColor must be 'green' or 'blue'.",
+      });
+    }
+
+    const imgCheck = parseAndValidateImageDataUrl({
+      imageData: body.imageData,
+      mimeType: body.mimeType,
+    });
+    if (imgCheck.ok === false) {
+      return res.status(400).json({
+        success: false,
+        code: imgCheck.code,
+        error: imgCheck.error,
+      });
+    }
+
+    const rawWeight =
+      body.measuredWeightKg !== undefined && body.measuredWeightKg !== null && body.measuredWeightKg !== ''
+        ? Number(body.measuredWeightKg)
+        : null;
+    if (rawWeight !== null && (!Number.isFinite(rawWeight) || rawWeight <= 0 || rawWeight > 100)) {
+      return res.status(400).json({
+        success: false,
+        code: 'INVALID_WEIGHT',
+        error: 'Measured weight must be between 0.01 and 100 kg.',
+      });
+    }
+
+    const rewardConfig = db.getRewardConfig();
+
+    try {
+      const visionOut = await visionAnalyzer({
+        imageBase64: imgCheck.base64,
+        mimeType: imgCheck.mimeType,
+        bagColor,
+        rewardConfig,
+      });
+
+      if (!visionOut.rawItems || visionOut.rawItems.length === 0) {
+        return res.status(422).json({
+          success: false,
+          code: 'NO_WASTE_DETECTED',
+          error:
+            visionOut.advisoryNote ||
+            'AI could not clearly identify distinguishable waste objects in this photograph. Please capture a brighter, clearer photo of the open waste bag.',
+        });
+      }
+
+      const analysis = buildStructuredBagAnalysis({
+        bagColor,
+        measuredWeightKg: rawWeight,
+        mimeType: imgCheck.mimeType,
+        vision: visionOut,
+        rewardConfig,
+      });
+
+      res.json({
+        success: true,
+        analysis,
+        rewardConfig,
+        revision: db.getRevision(),
+      });
+    } catch (err: any) {
+      if (err instanceof AiServiceError) {
+        return res.status(err.statusCode).json({
+          success: false,
+          code: err.code,
+          error: err.message,
+        });
+      }
+      return res.status(502).json({
+        success: false,
+        code: 'AI_ANALYSIS_FAILED',
+        error: err?.message || 'AI image analysis failed unexpectedly. Please try again.',
+      });
+    }
+  });
+
+  app.post('/api/ai/reclassify', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const body = req.body || {};
+    const bagColor = body.bagColor === 'green' ? 'green' : body.bagColor === 'blue' ? 'blue' : null;
+    if (!bagColor || !Array.isArray(body.detectedItems) || body.detectedItems.length === 0) {
+      return res.status(400).json({
+        success: false,
+        error: 'Valid bagColor and non-empty detectedItems array are required.',
+      });
+    }
+
+    const rawWeight =
+      body.measuredWeightKg !== undefined && body.measuredWeightKg !== null && body.measuredWeightKg !== ''
+        ? Number(body.measuredWeightKg)
+        : null;
+    if (rawWeight !== null && (!Number.isFinite(rawWeight) || rawWeight <= 0 || rawWeight > 100)) {
+      return res.status(400).json({
+        success: false,
+        error: 'Measured weight must be between 0.01 and 100 kg.',
+      });
+    }
+
+    const rawItems: RawVisionDetection[] = body.detectedItems.map((it: any) => ({
+      nameEn: String(it.nameEn || 'Waste Item'),
+      nameHi: String(it.nameHi || it.nameEn || 'कचरा'),
+      materialType: ['organic', 'plastic', 'paper', 'cardboard', 'metal', 'glass', 'other'].includes(
+        String(it.materialCategory || it.materialType)
+      )
+        ? (String(it.materialCategory || it.materialType) as RawVisionDetection['materialType'])
+        : 'other',
+      confidencePct: Number(it.confidencePct || 80),
+      estimatedSharePct: Number(it.estimatedSharePct || 100 / body.detectedItems.length),
+      segmentRegion: typeof it.segmentRegion === 'string' ? it.segmentRegion : undefined,
+    }));
+
+    const analysis = buildStructuredBagAnalysis({
+      bagColor,
+      measuredWeightKg: rawWeight,
+      mimeType: String(body.imageMimeType || 'image/jpeg'),
+      vision: {
+        modelUsed: String(body.modelUsed || 'gemini-2.5-flash'),
+        provider: ['gemini', 'ollama', 'test_adapter'].includes(String(body.provider))
+          ? body.provider
+          : 'gemini',
+        rawItems,
+      },
+      rewardConfig: db.getRewardConfig(),
+    });
+
+    res.json({
+      success: true,
+      analysis,
+      revision: db.getRevision(),
+    });
+  });
+
   // ================= RECYCLING BAGS & REWARD CONFIGURATION =================
   app.get('/api/bags', requireAuth, (req: AuthenticatedRequest, res: Response) => {
     res.json({
@@ -726,7 +879,7 @@ export function createApp(db: BackendDatabase = defaultDb) {
   app.post(
     '/api/bags',
     requireAuth,
-    requireRole('resident', 'admin'),
+    requireRole('resident', 'worker', 'admin'),
     (req: AuthenticatedRequest, res: Response) => {
       const requestedResidentId = req.body?.residentId ? String(req.body.residentId) : req.user!.id;
       if (req.user!.role === 'resident' && requestedResidentId !== req.user!.id) {
@@ -746,6 +899,20 @@ export function createApp(db: BackendDatabase = defaultDb) {
         submittedWeightKg: Number(req.body?.submittedWeightKg),
         kioskName: req.body?.kioskName ? String(req.body.kioskName) : undefined,
         idempotencyKey,
+        aiAnalysisId: typeof req.body?.aiAnalysisId === 'string' ? req.body.aiAnalysisId : undefined,
+        aiEstimatedPurityPct:
+          req.body?.aiEstimatedPurityPct !== undefined
+            ? Number(req.body.aiEstimatedPurityPct)
+            : undefined,
+        aiConfidencePct:
+          req.body?.aiConfidencePct !== undefined ? Number(req.body.aiConfidencePct) : undefined,
+        aiDetectedItems: Array.isArray(req.body?.aiDetectedItems)
+          ? req.body.aiDetectedItems
+          : undefined,
+        aiModelUsed: typeof req.body?.aiModelUsed === 'string' ? req.body.aiModelUsed : undefined,
+        isWeightVerifiedByScale: Boolean(req.body?.isWeightVerifiedByScale),
+        verificationNotes:
+          typeof req.body?.verificationNotes === 'string' ? req.body.verificationNotes : undefined,
       });
 
       if (!result.success) {

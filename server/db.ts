@@ -1577,6 +1577,13 @@ export class BackendDatabase {
     submittedWeightKg: number;
     kioskName?: string;
     idempotencyKey?: string;
+    aiAnalysisId?: string;
+    aiEstimatedPurityPct?: number;
+    aiConfidencePct?: number;
+    aiDetectedItems?: any[];
+    aiModelUsed?: string;
+    isWeightVerifiedByScale?: boolean;
+    verificationNotes?: string;
   }): { success: boolean; bag?: RecyclingBagRecord; deduplicated?: boolean; error?: string } {
     const weight = Number(Number(params.submittedWeightKg).toFixed(1));
     if (!Number.isFinite(weight) || weight <= 0 || weight > 100) {
@@ -1615,6 +1622,13 @@ export class BackendDatabase {
         status: 'pending',
         submittedAt: now,
         idempotencyKey: params.idempotencyKey,
+        aiAnalysisId: params.aiAnalysisId,
+        aiEstimatedPurityPct: params.aiEstimatedPurityPct,
+        aiConfidencePct: params.aiConfidencePct,
+        aiDetectedItems: params.aiDetectedItems,
+        aiModelUsed: params.aiModelUsed,
+        isWeightVerifiedByScale: params.isWeightVerifiedByScale ?? false,
+        verificationNotes: params.verificationNotes,
       };
       state.recyclingBags.unshift(newBag);
 
@@ -1860,6 +1874,7 @@ export class BackendDatabase {
       bag.purityPct = purityPct;
       bag.purityCategory = purityCategory;
       bag.isCleanBag = isCleanBag;
+      bag.isWeightVerifiedByScale = true;
       bag.status = 'verified';
       if (!bag.verifiedAt) bag.verifiedAt = now;
       bag.verifiedByWorkerId = params.actorId;
@@ -1886,6 +1901,7 @@ export class BackendDatabase {
 
       const { breakdown, milestoneUnlocked } = calculateBagReward({
         bagColor: bag.bagColor,
+        measuredWeightKg: measured,
         acceptedWeightKg: accepted,
         purityPct,
         wasteCategory: category,
@@ -2353,6 +2369,29 @@ export class BackendDatabase {
       const merged: RecyclingRewardConfig = {
         ...state.rewardConfig,
         ...updates,
+        payoutBands: updates.payoutBands
+          ? {
+              ...(state.rewardConfig.payoutBands || {
+                fullMinPct: 90,
+                fullMultiplier: 1.0,
+                reducedMinPct: 60,
+                reducedMultiplier: 0.5,
+                lowMinPct: 40,
+                lowMultiplier: 0.1,
+              }),
+              ...updates.payoutBands,
+            }
+          : state.rewardConfig.payoutBands,
+        classificationRules: updates.classificationRules
+          ? {
+              greenAllowed: Array.isArray(updates.classificationRules.greenAllowed)
+                ? updates.classificationRules.greenAllowed
+                : state.rewardConfig.classificationRules?.greenAllowed || [],
+              blueAllowed: Array.isArray(updates.classificationRules.blueAllowed)
+                ? updates.classificationRules.blueAllowed
+                : state.rewardConfig.classificationRules?.blueAllowed || [],
+            }
+          : state.rewardConfig.classificationRules,
         categoryRatesInrPerKg: {
           ...state.rewardConfig.categoryRatesInrPerKg,
           ...(updates.categoryRatesInrPerKg || {}),
@@ -2363,6 +2402,26 @@ export class BackendDatabase {
         },
         updatedAt: now,
       };
+
+      if (merged.payoutBands) {
+        const b = merged.payoutBands;
+        if (
+          b.lowMinPct < 0 ||
+          b.reducedMinPct < b.lowMinPct ||
+          b.fullMinPct < b.reducedMinPct ||
+          b.fullMinPct > 100 ||
+          b.fullMultiplier < 0 ||
+          b.reducedMultiplier < 0 ||
+          b.lowMultiplier < 0
+        ) {
+          return {
+            result: {
+              success: false as const,
+              error: 'Payout bands must satisfy 0 <= Low <= Reduced <= Full <= 100 and multipliers >= 0.',
+            },
+          };
+        }
+      }
 
       if (
         merged.cleanThresholdPct < 0 ||

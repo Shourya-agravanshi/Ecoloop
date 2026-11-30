@@ -758,7 +758,7 @@ export const MyRecyclingPerformance: React.FC<MyRecyclingPerformanceProps> = ({
                               +₹{(bag.rewardCreditedAmount || 0).toFixed(2)}
                             </span>
                             <p className="text-[10px] text-slate-400">
-                              {(bag.acceptedWeightKg ?? 0).toFixed(1)}kg × ₹
+                              {(bag.measuredWeightKg ?? bag.submittedWeightKg).toFixed(1)}kg × ₹
                               {bag.rewardBreakdown?.ratePerKgInr ?? ratePerKg}/kg ×{' '}
                               {(bag.rewardBreakdown?.qualityFactor ?? qualityInfo?.factor ?? 1).toFixed(1)}×{' '}
                               ({qualityInfo?.label.split(' ')[0] || 'Pay'})

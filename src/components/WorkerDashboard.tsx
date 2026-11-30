@@ -758,7 +758,14 @@ export const WorkerDashboard: React.FC<WorkerDashboardProps> = ({
                             {bag.purityPct.toFixed(1)}% ({bag.purityCategory})
                           </span>
                         ) : (
-                          <span className="text-slate-400">Pending</span>
+                          <div>
+                            <span className="text-slate-400">Pending</span>
+                            {bag.aiEstimatedPurityPct !== undefined && (
+                              <span className="block text-[10px] font-semibold text-indigo-600 dark:text-indigo-400">
+                                AI Est. {bag.aiEstimatedPurityPct.toFixed(1)}%
+                              </span>
+                            )}
+                          </div>
                         )}
                       </td>
                       <td className="px-3 py-3">

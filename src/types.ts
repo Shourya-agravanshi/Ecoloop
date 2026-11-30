@@ -160,6 +160,35 @@ export interface DetectedItem {
   isCorrectForBag: boolean;
   noteEn: string;
   noteHi: string;
+  materialCategory?: string;
+  estimatedSharePct?: number;
+  segmentRegion?: string;
+}
+
+export interface AiBagAnalysisResult {
+  analysisId: string;
+  modelUsed: string;
+  provider: 'gemini' | 'ollama' | 'test_adapter';
+  bagColor: BagColor;
+  analyzedAt: string;
+  imageMimeType: string;
+  detectedItems: DetectedItem[];
+  averageConfidencePct: number;
+  purityPct: number;
+  purityCategory: PurityCategory;
+  estimatedCleanSharePct: number;
+  estimatedContaminatedSharePct: number;
+  weightMeasurementSource: 'measured_input' | 'visual_estimate_no_scale';
+  totalWeightKg: number | null;
+  acceptedWeightKg: number | null;
+  contaminatedWeightKg: number | null;
+  primaryWasteCategory: WasteMaterialCategory;
+  ratePerKgInr: number;
+  payoutBandLabel: string;
+  payoutMultiplier: number;
+  estimatedRewardInr: number | null;
+  verificationStatus: 'awaiting_worker_verification';
+  advisoryNote: string;
 }
 
 export interface SampleBagScenario {
@@ -580,6 +609,20 @@ export type BagSubmissionStatus = 'pending' | 'verified' | 'rejected';
 
 export type PurityCategory = 'Excellent' | 'Good' | 'Average' | 'Poor';
 
+export interface PayoutBandConfig {
+  fullMinPct: number;
+  fullMultiplier: number;
+  reducedMinPct: number;
+  reducedMultiplier: number;
+  lowMinPct: number;
+  lowMultiplier: number;
+}
+
+export interface BagClassificationRules {
+  greenAllowed: string[];
+  blueAllowed: string[];
+}
+
 export interface RecyclingRewardConfig {
   greenBagRateInrPerKg: number;
   blueBagRateInrPerKg: number;
@@ -588,6 +631,8 @@ export interface RecyclingRewardConfig {
   goodThresholdPct: number;
   averageThresholdPct: number;
   rewardEligibilityMinPurityPct: number;
+  payoutBands?: PayoutBandConfig;
+  classificationRules?: BagClassificationRules;
   perVerifiedBagInr: number;
   categoryRatesInrPerKg: Record<WasteMaterialCategory, number>;
   cleanBagBonusInr: number;
@@ -633,6 +678,12 @@ export interface RecyclingBagRecord {
   rewardCreditedAmount?: number;
   milestoneUnlocked?: number;
   idempotencyKey?: string;
+  aiAnalysisId?: string;
+  aiEstimatedPurityPct?: number;
+  aiConfidencePct?: number;
+  aiDetectedItems?: DetectedItem[];
+  aiModelUsed?: string;
+  isWeightVerifiedByScale?: boolean;
 }
 
 export interface ResidentPerformanceMetrics {

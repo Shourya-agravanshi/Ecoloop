@@ -1,3 +1,4 @@
+import 'dotenv/config';
 import app from './app.js';
 import { backendDb } from './db.js';
 

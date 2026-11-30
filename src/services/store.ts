@@ -1,10 +1,12 @@
 import type {
+  AiBagAnalysisResult,
   AppNotification,
   CertificateRecord,
   Complaint,
   ComplaintCategory,
   ComplaintPriority,
   ComplaintStatus,
+  DetectedItem,
   FlaggedBagRecord,
   KioskRecord,
   LeaderboardEntry,
@@ -993,6 +995,65 @@ class AppStore {
     return { success: true, redemption: res.data.redemption };
   }
 
+  public async analyzeBagPhoto(params: {
+    imageData: string;
+    mimeType?: string;
+    bagColor: 'green' | 'blue';
+    measuredWeightKg?: number | null;
+  }): Promise<{
+    success: boolean;
+    analysis?: AiBagAnalysisResult;
+    rewardConfig?: RecyclingRewardConfig;
+    code?: string;
+    error?: string;
+  }> {
+    const res = await this.apiRequest<{
+      success: boolean;
+      analysis?: AiBagAnalysisResult;
+      rewardConfig?: RecyclingRewardConfig;
+      code?: string;
+      error?: string;
+    }>('/api/ai/analyze-bag', 'POST', params);
+    if (!res.ok || !res.data?.success) {
+      return {
+        success: false,
+        code: res.data?.code,
+        error: res.error || res.data?.error || 'AI bag analysis failed.',
+      };
+    }
+    if (res.data.rewardConfig) {
+      this.rewardConfig = res.data.rewardConfig;
+      this.notify();
+    }
+    return {
+      success: true,
+      analysis: res.data.analysis,
+      rewardConfig: res.data.rewardConfig,
+    };
+  }
+
+  public async reclassifyBagAnalysis(params: {
+    bagColor: 'green' | 'blue';
+    measuredWeightKg?: number | null;
+    detectedItems: DetectedItem[];
+    imageMimeType?: string;
+    modelUsed?: string;
+    provider?: string;
+  }): Promise<{ success: boolean; analysis?: AiBagAnalysisResult; error?: string }> {
+    const res = await this.apiRequest<{
+      success: boolean;
+      analysis?: AiBagAnalysisResult;
+      error?: string;
+    }>('/api/ai/reclassify', 'POST', params);
+    if (!res.ok || !res.data?.success) {
+      return {
+        success: false,
+        error: res.error || res.data?.error || 'Failed to recalculate bag classification.',
+      };
+    }
+    return { success: true, analysis: res.data.analysis };
+  }
+
   public async submitRecyclingBag(params: {
     residentId: string;
     bagColor: 'green' | 'blue';
@@ -1000,6 +1061,13 @@ class AppStore {
     submittedWeightKg: number;
     kioskName?: string;
     idempotencyKey?: string;
+    aiAnalysisId?: string;
+    aiEstimatedPurityPct?: number;
+    aiConfidencePct?: number;
+    aiDetectedItems?: DetectedItem[];
+    aiModelUsed?: string;
+    isWeightVerifiedByScale?: boolean;
+    verificationNotes?: string;
   }): Promise<{ success: boolean; bag?: RecyclingBagRecord; deduplicated?: boolean; error?: string }> {
     const key = params.idempotencyKey || generateIdempotencyKey('bag');
     const res = await this.apiRequest<{

@@ -1,5 +1,7 @@
 import type {
+  BagClassificationRules,
   BagRewardBreakdown,
+  PayoutBandConfig,
   PayoutRecord,
   PurityCategory,
   RecyclingBagRecord,
@@ -10,6 +12,38 @@ import type {
 } from '../types.js';
 
 export const STREAK_MILESTONES = [3, 5, 10, 25, 50] as const;
+
+export const DEFAULT_PAYOUT_BANDS: PayoutBandConfig = {
+  fullMinPct: 90,
+  fullMultiplier: 1.0,
+  reducedMinPct: 60,
+  reducedMultiplier: 0.5,
+  lowMinPct: 40,
+  lowMultiplier: 0.1,
+};
+
+export const DEFAULT_CLASSIFICATION_RULES: BagClassificationRules = {
+  greenAllowed: [
+    'wet waste',
+    'vegetable peels',
+    'fruit waste',
+    'food scraps',
+    'cooked leftovers',
+    'tea leaves',
+    'coffee grounds',
+    'garden organic waste',
+  ],
+  blueAllowed: [
+    'dry waste',
+    'plastic',
+    'paper',
+    'cardboard',
+    'metal',
+    'glass',
+    'pet bottle',
+    'tin or aluminium can',
+  ],
+};
 
 export const WASTE_CATEGORIES: WasteMaterialCategory[] = [
   'plastic',
@@ -37,6 +71,11 @@ export const DEFAULT_REWARD_CONFIG: RecyclingRewardConfig = {
   goodThresholdPct: 75,
   averageThresholdPct: 55,
   rewardEligibilityMinPurityPct: 40,
+  payoutBands: { ...DEFAULT_PAYOUT_BANDS },
+  classificationRules: {
+    greenAllowed: [...DEFAULT_CLASSIFICATION_RULES.greenAllowed],
+    blueAllowed: [...DEFAULT_CLASSIFICATION_RULES.blueAllowed],
+  },
   perVerifiedBagInr: 0,
   categoryRatesInrPerKg: {
     plastic: 12,
@@ -61,17 +100,31 @@ export const DEFAULT_REWARD_CONFIG: RecyclingRewardConfig = {
 export function getPurityQualityFactor(
   purityPct: number,
   config: RecyclingRewardConfig
-): { factor: number; label: string } {
-  if (purityPct >= config.excellentThresholdPct) {
-    return { factor: 1.0, label: 'Full Pay (1.0×)' };
+): { factor: number; label: string; bandId: 'full' | 'reduced' | 'low' | 'rejected' } {
+  const bands = { ...DEFAULT_PAYOUT_BANDS, ...(config.payoutBands || {}) };
+  const fullMin = config.payoutBands?.fullMinPct ?? config.excellentThresholdPct ?? bands.fullMinPct;
+  const reducedMin = config.payoutBands?.reducedMinPct ?? bands.reducedMinPct;
+  const lowMin =
+    config.payoutBands?.lowMinPct ?? config.rewardEligibilityMinPurityPct ?? bands.lowMinPct;
+
+  if (purityPct >= fullMin) {
+    return { factor: bands.fullMultiplier, label: `Full Pay (${bands.fullMultiplier}×)`, bandId: 'full' };
   }
-  if (purityPct >= 60) {
-    return { factor: 0.5, label: 'Half Pay (0.5×)' };
+  if (purityPct >= reducedMin) {
+    return {
+      factor: bands.reducedMultiplier,
+      label: `Reduced Pay (${bands.reducedMultiplier}×)`,
+      bandId: 'reduced',
+    };
   }
-  if (purityPct >= config.rewardEligibilityMinPurityPct) {
-    return { factor: 0.1, label: 'Minimal Pay (0.1×)' };
+  if (purityPct >= lowMin) {
+    return {
+      factor: bands.lowMultiplier,
+      label: `Low Pay (${bands.lowMultiplier}×)`,
+      bandId: 'low',
+    };
   }
-  return { factor: 0, label: 'Rejected (0×)' };
+  return { factor: 0, label: 'Rejected (0×)', bandId: 'rejected' };
 }
 
 export function getBagColorRatePerKg(
@@ -98,6 +151,7 @@ export function classifyPurity(purityPct: number, config: RecyclingRewardConfig)
 
 export function calculateBagReward(params: {
   bagColor?: 'green' | 'blue';
+  measuredWeightKg?: number;
   acceptedWeightKg: number;
   purityPct: number;
   wasteCategory?: WasteMaterialCategory;
@@ -108,6 +162,7 @@ export function calculateBagReward(params: {
 }): { breakdown: BagRewardBreakdown; milestoneUnlocked?: number } {
   const {
     bagColor = 'blue',
+    measuredWeightKg,
     acceptedWeightKg,
     purityPct,
     isCleanBag,
@@ -128,7 +183,9 @@ export function calculateBagReward(params: {
     }
   }
 
-  if (qualityFactor <= 0 || acceptedWeightKg <= 0) {
+  const rewardableWeightKg = measuredWeightKg !== undefined ? measuredWeightKg : acceptedWeightKg;
+
+  if (qualityFactor <= 0 || rewardableWeightKg <= 0 || acceptedWeightKg <= 0) {
     return {
       breakdown: {
         ratePerKgInr,
@@ -143,7 +200,8 @@ export function calculateBagReward(params: {
     };
   }
 
-  const totalRewardInr = Number((acceptedWeightKg * ratePerKgInr * qualityFactor).toFixed(2));
+  // Unified EcoLoop formula: Total Measured Bag Weight × Applicable Bag Rate × Purity Band Multiplier
+  const totalRewardInr = Number((rewardableWeightKg * ratePerKgInr * qualityFactor).toFixed(2));
 
   return {
     breakdown: {

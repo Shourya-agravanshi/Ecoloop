@@ -14,13 +14,16 @@ import {
 } from '../src/utils/leaderboardScoring';
 import type { RecyclingBagRecord, ResidentProfile } from '../src/types';
 
-async function startTestServer(dbPath: string): Promise<{
+async function startTestServer(
+  dbPath: string,
+  visionAnalyzer?: Parameters<typeof createApp>[1] extends infer T ? T extends { visionAnalyzer?: infer V } ? V : never : never
+): Promise<{
   baseUrl: string;
   db: BackendDatabase;
   close: () => Promise<void>;
 }> {
   const db = new BackendDatabase(dbPath);
-  const app = createApp(db);
+  const app = createApp(db, visionAnalyzer ? { visionAnalyzer } : undefined);
   const server = http.createServer(app);
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const addr = server.address() as { port: number };
@@ -576,32 +579,33 @@ async function runAllTests() {
     assert.equal(verifyRes.status, 200);
     assert.equal(verifyRes.body.bag.purityPct, 95);
     assert.equal(verifyRes.body.bag.purityCategory, 'Excellent');
-    // 4.75 kg × ₹12/kg (Blue) × 1.0 (Full Pay) = ₹57.00
-    assert.equal(verifyRes.body.bag.rewardCreditedAmount, 57);
-    assert.equal(Number((verifyRes.body.newBalance - walletBeforeBags).toFixed(2)), 57);
+    // Unified formula: 5.0 kg measured × ₹12/kg (Blue) × 1.0 (Full Pay) = ₹60.00
+    assert.equal(verifyRes.body.bag.rewardCreditedAmount, 60);
+    assert.equal(Number((verifyRes.body.newBalance - walletBeforeBags).toFixed(2)), 60);
     await sseB3.waitForEvent('bag_verified');
 
     // Device B confirms synced balance
     const devBWallet = await apiJson(srv.baseUrl, '/api/residents/RES-1042', { token: devBToken });
     assert.equal(devBWallet.body.resident.walletBalance, verifyRes.body.newBalance);
 
-    // 4. Reverification applies exact delta (4.5 kg × ₹12 × 1.0 = ₹54 -> delta -₹3.00)
+    // 4. Reverification applies exact weight delta while remaining clean
+    //    (4.8 kg measured, 4.5 kg accepted = 93.8% -> 1.0x = ₹57.60 -> delta -₹2.40)
     const reverifyRes = await apiJson(srv.baseUrl, `/api/bags/${createdBagId}/verify`, {
       method: 'POST',
       token: adminToken,
       body: {
-        measuredWeightKg: 5.0,
+        measuredWeightKg: 4.8,
         acceptedWeightKg: 4.5,
-        rejectedWeightKg: 0.5,
+        rejectedWeightKg: 0.3,
         wasteCategory: 'plastic',
       },
     });
     assert.equal(reverifyRes.status, 200);
-    assert.equal(reverifyRes.body.bag.purityPct, 90);
-    assert.equal(reverifyRes.body.bag.rewardCreditedAmount, 54);
-    assert.equal(Number((reverifyRes.body.newBalance - verifyRes.body.newBalance).toFixed(2)), -3);
+    assert.equal(reverifyRes.body.bag.purityPct, 93.8);
+    assert.equal(reverifyRes.body.bag.rewardCreditedAmount, 57.6);
+    assert.equal(Number((reverifyRes.body.newBalance - verifyRes.body.newBalance).toFixed(2)), -2.4);
 
-    // 5. Low-purity verified bag (60% -> 0.5× Half Pay: 1.2kg × ₹12 × 0.5 = ₹7.20)
+    // 5. Low-purity verified bag (60% -> 0.5× Reduced Pay: 2.0kg measured × ₹12 × 0.5 = ₹12.00)
     // Also resets currentCleanStreak to 0, while saved milestone badge 5 remains!
     const lowBagCreate = await apiJson(srv.baseUrl, '/api/bags', {
       method: 'POST',
@@ -617,7 +621,7 @@ async function runAllTests() {
     assert.equal(lowVerify.status, 200);
     assert.equal(lowVerify.body.bag.purityPct, 60);
     assert.equal(lowVerify.body.bag.purityCategory, 'Average');
-    assert.equal(lowVerify.body.bag.rewardCreditedAmount, 7.2);
+    assert.equal(lowVerify.body.bag.rewardCreditedAmount, 12);
 
     // Also verify Green bag rate is strictly ₹3/kg (4.0 kg @ 100% -> 4.0 × ₹3 × 1.0 = ₹12.00)
     const greenBagCreate = await apiJson(srv.baseUrl, '/api/bags', {
@@ -1103,6 +1107,252 @@ async function runAllTests() {
     sseAdminSec.close();
     console.log('✅ Test 12 Passed: All 10 Machine Security, Tamper Detection, Telemetry Auth & RBAC Scenarios Verified');
 
+    // =====================================================================
+    // TEST 13: AI Bag Purity Detection, Separation of Confidence vs Purity,
+    //          Green/Blue Classification & Verification Workflow Integration
+    // =====================================================================
+    // Helper to synthesize valid PNG buffers with distinct content markers
+    const makePngDataUrl = (tag: string) => {
+      const sig = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+      const payload = Buffer.from(tag.padEnd(40, '_'), 'utf8');
+      return `data:image/png;base64,${Buffer.concat([sig, payload]).toString('base64')}`;
+    };
+
+    const cleanGreenImg = makePngDataUrl('PHOTO_CLEAN_VEG_PEELS');
+    const mixedGreenImg = makePngDataUrl('PHOTO_MIXED_VEG_PLASTIC');
+    const blueWithWetFoodImg = makePngDataUrl('PHOTO_BLUE_WET_LEFTOVERS');
+    const failTriggerImg = makePngDataUrl('PHOTO_TRIGGER_AI_ERROR');
+    const badMagicImg = `data:image/png;base64,${Buffer.from('NOT_A_VALID_PNG_FILE_CONTENT_1234567890').toString('base64')}`;
+
+    // A. Without GEMINI_API_KEY configured, production endpoint returns 503 (never fake detections!)
+    if (!process.env.GEMINI_API_KEY || process.env.GEMINI_API_KEY === 'MY_GEMINI_API_KEY') {
+      const noKeyRes = await apiJson(srv.baseUrl, '/api/ai/analyze-bag', {
+        method: 'POST',
+        token: adminToken,
+        body: { bagColor: 'green', imageData: cleanGreenImg, measuredWeightKg: 4.2 },
+      });
+      assert.equal(noKeyRes.status, 503);
+      assert.equal(noKeyRes.body.code, 'AI_MODEL_NOT_CONFIGURED');
+    }
+
+    // Invalid/corrupted image upload returns 400
+    const invalidUploadRes = await apiJson(srv.baseUrl, '/api/ai/analyze-bag', {
+      method: 'POST',
+      token: adminToken,
+      body: { bagColor: 'green', imageData: badMagicImg, measuredWeightKg: 4.2 },
+    });
+    assert.equal(invalidUploadRes.status, 400);
+    assert.equal(invalidUploadRes.body.code, 'CORRUPTED_IMAGE');
+
+    // B. Isolated server with real VisionAnalyzer adapter verifying end-to-end scenarios 1..11
+    const aiDbPath = path.join(tmpDir, 'test-ai-vision.db');
+    let aiSrv = await startTestServer(aiDbPath, async ({ imageBase64 }) => {
+      const decodedText = Buffer.from(imageBase64, 'base64').toString('utf8');
+      if (decodedText.includes('PHOTO_TRIGGER_AI_ERROR')) {
+        throw new Error('Upstream vision timeout');
+      }
+      if (decodedText.includes('PHOTO_CLEAN_VEG_PEELS')) {
+        return {
+          modelUsed: 'gemini-2.5-flash',
+          provider: 'test_adapter',
+          rawItems: [
+            { nameEn: 'Vegetable Peels', nameHi: 'सब्जी के छिलके', materialType: 'organic', confidencePct: 97, estimatedSharePct: 60 },
+            { nameEn: 'Banana Peels', nameHi: 'केले के छिलके', materialType: 'organic', confidencePct: 95, estimatedSharePct: 40 },
+          ],
+        };
+      }
+      if (decodedText.includes('PHOTO_BLUE_WET_LEFTOVERS')) {
+        return {
+          modelUsed: 'gemini-2.5-flash',
+          provider: 'test_adapter',
+          rawItems: [
+            { nameEn: 'Clear PET Bottle', nameHi: 'प्लास्टिक बोतल', materialType: 'plastic', confidencePct: 96, estimatedSharePct: 50 },
+            { nameEn: 'Cooked Rice Food Scraps', nameHi: 'बचा खाना', materialType: 'organic', confidencePct: 92, estimatedSharePct: 50 },
+          ],
+        };
+      }
+      // PHOTO_MIXED_VEG_PLASTIC (72% organic, 28% plastic contaminant; 94% average AI confidence!)
+      return {
+        modelUsed: 'gemini-2.5-flash',
+        provider: 'test_adapter',
+        rawItems: [
+          { nameEn: 'Vegetable & Fruit Scraps', nameHi: 'सब्जी व फल कचरा', materialType: 'organic', confidencePct: 96, estimatedSharePct: 72 },
+          { nameEn: 'Multi-layer Plastic Wrapper', nameHi: 'प्लास्टिक रैपर', materialType: 'plastic', confidencePct: 92, estimatedSharePct: 28 },
+        ],
+      };
+    });
+
+    try {
+      const aiAdmin = await apiJson(aiSrv.baseUrl, '/api/auth/login', {
+        method: 'POST',
+        body: { username: 'admin', password: 'password' },
+      });
+      const aiRes = await apiJson(aiSrv.baseUrl, '/api/auth/login', {
+        method: 'POST',
+        body: { username: 'user', password: 'password' },
+      });
+      const aiWorker = await apiJson(aiSrv.baseUrl, '/api/auth/login', {
+        method: 'POST',
+        body: { username: 'worker', password: 'password' },
+      });
+      const aiAdminTok = aiAdmin.body.token;
+      const aiResTok = aiRes.body.token;
+      const aiWorkerTok = aiWorker.body.token;
+
+      // 1. Clean green bag -> 100% purity, 1.0x multiplier, 3.5 kg * 3 * 1.0 = ₹10.50
+      const cleanScan = await apiJson(aiSrv.baseUrl, '/api/ai/analyze-bag', {
+        method: 'POST',
+        token: aiResTok,
+        body: { bagColor: 'green', imageData: cleanGreenImg, measuredWeightKg: 3.5 },
+      });
+      assert.equal(cleanScan.status, 200);
+      assert.equal(cleanScan.body.analysis.purityPct, 100);
+      assert.equal(cleanScan.body.analysis.averageConfidencePct, 96);
+      assert.equal(cleanScan.body.analysis.payoutMultiplier, 1.0);
+      assert.equal(cleanScan.body.analysis.estimatedRewardInr, 10.5);
+
+      // 2 & 3 & 7 & 8 & 9. Mixed Green bag w/ plastic contaminants (4.20 kg, 72% purity, 94% confidence!):
+      // Purity (72.0%) is strictly distinct from AI Detection Confidence (94%),
+      // matches 60-89% Reduced Pay (0.5x), and gives 4.20 * 3 * 0.5 = ₹6.30!
+      const mixedScan = await apiJson(aiSrv.baseUrl, '/api/ai/analyze-bag', {
+        method: 'POST',
+        token: aiResTok,
+        body: { bagColor: 'green', imageData: mixedGreenImg, measuredWeightKg: 4.2 },
+      });
+      assert.equal(mixedScan.status, 200);
+      const ma = mixedScan.body.analysis;
+      assert.equal(ma.averageConfidencePct, 94);
+      assert.equal(ma.purityPct, 71.9); // 3.02 / 4.20 * 100 rounded 1dp (4.2 * 0.72 = 3.024 -> 3.02 kg)
+      assert.notEqual(ma.averageConfidencePct, ma.purityPct);
+      assert.equal(ma.payoutMultiplier, 0.5);
+      assert.equal(ma.estimatedRewardInr, 6.3);
+      assert.equal(ma.detectedItems[0].isCorrectForBag, true);
+      assert.equal(ma.detectedItems[1].isCorrectForBag, false); // plastic contaminant flagged
+
+      // 5. Switch bag color green -> blue cleanly reclassifies plastic=Accepted, organic=Contaminant!
+      const reclassRes = await apiJson(aiSrv.baseUrl, '/api/ai/reclassify', {
+        method: 'POST',
+        token: aiResTok,
+        body: {
+          bagColor: 'blue',
+          measuredWeightKg: 4.2,
+          detectedItems: ma.detectedItems,
+        },
+      });
+      assert.equal(reclassRes.status, 200);
+      assert.equal(reclassRes.body.analysis.detectedItems[0].isCorrectForBag, false);
+      assert.equal(reclassRes.body.analysis.detectedItems[1].isCorrectForBag, true);
+      assert.equal(reclassRes.body.analysis.payoutMultiplier, 0); // 28% < 40% threshold
+      assert.equal(reclassRes.body.analysis.estimatedRewardInr, 0);
+
+      // 4 & 6. Blue bag with wet food waste returns distinct classification vs previous image
+      const blueScan = await apiJson(aiSrv.baseUrl, '/api/ai/analyze-bag', {
+        method: 'POST',
+        token: aiResTok,
+        body: { bagColor: 'blue', imageData: blueWithWetFoodImg, measuredWeightKg: 5.0 },
+      });
+      assert.equal(blueScan.status, 200);
+      assert.equal(blueScan.body.analysis.purityPct, 50);
+      assert.equal(blueScan.body.analysis.payoutMultiplier, 0.1);
+      assert.equal(blueScan.body.analysis.estimatedRewardInr, 6); // 5.0 * 12 * 0.1 = 6.00
+
+      // 12. Analysis error preserves clean 502 error response
+      const errScan = await apiJson(aiSrv.baseUrl, '/api/ai/analyze-bag', {
+        method: 'POST',
+        token: aiResTok,
+        body: { bagColor: 'green', imageData: failTriggerImg, measuredWeightKg: 2.0 },
+      });
+      assert.equal(errScan.status, 502);
+      assert.equal(errScan.body.code, 'AI_ANALYSIS_FAILED');
+
+      // 10. Visual-only scan without weighing scale marks reward null & awaiting scale,
+      //     and submitting pending bag credits ₹0 to wallet until Worker physically verifies!
+      const noScaleScan = await apiJson(aiSrv.baseUrl, '/api/ai/analyze-bag', {
+        method: 'POST',
+        token: aiResTok,
+        body: { bagColor: 'green', imageData: mixedGreenImg },
+      });
+      assert.equal(noScaleScan.status, 200);
+      assert.equal(noScaleScan.body.analysis.weightMeasurementSource, 'visual_estimate_no_scale');
+      assert.equal(noScaleScan.body.analysis.estimatedRewardInr, null);
+
+      const walletBeforeAiSubmit = (
+        await apiJson(aiSrv.baseUrl, '/api/residents/RES-1042', { token: aiResTok })
+      ).body.resident.walletBalance;
+
+      const submitAiBag = await apiJson(aiSrv.baseUrl, '/api/bags', {
+        method: 'POST',
+        token: aiResTok,
+        body: {
+          residentId: 'RES-1042',
+          bagColor: 'green',
+          wasteCategory: ma.primaryWasteCategory,
+          submittedWeightKg: 4.2,
+          aiAnalysisId: ma.analysisId,
+          aiEstimatedPurityPct: ma.purityPct,
+          aiConfidencePct: ma.averageConfidencePct,
+          aiDetectedItems: ma.detectedItems,
+          aiModelUsed: ma.modelUsed,
+          isWeightVerifiedByScale: false,
+        },
+      });
+      assert.equal(submitAiBag.status, 201);
+      assert.equal(submitAiBag.body.bag.status, 'pending');
+      assert.equal(submitAiBag.body.bag.aiEstimatedPurityPct, ma.purityPct);
+
+      const walletAfterAiPending = (
+        await apiJson(aiSrv.baseUrl, '/api/residents/RES-1042', { token: aiResTok })
+      ).body.resident.walletBalance;
+      assert.equal(walletAfterAiPending, walletBeforeAiSubmit); // ZERO premature wallet credit!
+
+      // Worker verifies the AI-submitted bag with actual measured weights -> exact ₹6.30 credited!
+      const verifyAiBag = await apiJson(aiSrv.baseUrl, `/api/bags/${submitAiBag.body.bag.id}/verify`, {
+        method: 'POST',
+        token: aiWorkerTok,
+        body: {
+          measuredWeightKg: 4.2,
+          acceptedWeightKg: 3.02,
+          rejectedWeightKg: 1.18,
+          wasteCategory: 'other',
+        },
+      });
+      assert.equal(verifyAiBag.status, 200);
+      assert.equal(verifyAiBag.body.bag.rewardCreditedAmount, 6.3);
+      assert.equal(
+        Number((verifyAiBag.body.newBalance - walletBeforeAiSubmit).toFixed(2)),
+        6.3
+      );
+
+      // Admin updates payout bands & confirms dynamic adjustment
+      const bandCfgRes = await apiJson(aiSrv.baseUrl, '/api/reward-config', {
+        method: 'PATCH',
+        token: aiAdminTok,
+        body: {
+          payoutBands: {
+            fullMinPct: 90,
+            fullMultiplier: 1.0,
+            reducedMinPct: 60,
+            reducedMultiplier: 0.6,
+            lowMinPct: 40,
+            lowMultiplier: 0.2,
+          },
+        },
+      });
+      assert.equal(bandCfgRes.status, 200);
+      const customBandScan = await apiJson(aiSrv.baseUrl, '/api/ai/analyze-bag', {
+        method: 'POST',
+        token: aiResTok,
+        body: { bagColor: 'green', imageData: mixedGreenImg, measuredWeightKg: 4.2 },
+      });
+      assert.equal(customBandScan.status, 200);
+      assert.equal(customBandScan.body.analysis.payoutMultiplier, 0.6);
+      assert.equal(customBandScan.body.analysis.estimatedRewardInr, 7.56); // 4.2 * 3 * 0.6 = 7.56
+    } finally {
+      await aiSrv.close();
+    }
+
+    console.log('✅ Test 13 Passed: All 13 AI Bag Purity Vision, Confidence vs Purity, Payout Band & Verification Scenarios Verified');
+
     // 3. Logout on Device A does NOT log out Device B!
     await apiJson(srv.baseUrl, '/api/auth/logout', { method: 'POST', token: devAToken });
     const devAAfterLogout = await apiJson(srv.baseUrl, '/api/auth/me', { token: devAToken });
@@ -1111,7 +1361,7 @@ async function runAllTests() {
     assert.equal(devBAfterALogout.status, 200);
 
     console.log('✅ Test 9 Passed: Complaints lifecycle, DB ledger immutability triggers, and per-device logout verified\n');
-    console.log('🎉 ALL 12 MANDATORY MULTI-DEVICE, SECURITY, RECYCLING, LEADERBOARD & MACHINE TAMPER TESTS PASSED!');
+    console.log('🎉 ALL 13 MANDATORY MULTI-DEVICE, SECURITY, RECYCLING, LEADERBOARD, MACHINE TAMPER & AI PURITY TESTS PASSED!');
   } finally {
     await srv.close();
     fs.rmSync(tmpDir, { recursive: true, force: true });
