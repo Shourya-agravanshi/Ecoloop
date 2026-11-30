@@ -30,31 +30,58 @@ export const WASTE_CATEGORY_LABELS: Record<WasteMaterialCategory, string> = {
 };
 
 export const DEFAULT_REWARD_CONFIG: RecyclingRewardConfig = {
+  greenBagRateInrPerKg: 3,
+  blueBagRateInrPerKg: 12,
   cleanThresholdPct: 90,
   excellentThresholdPct: 90,
   goodThresholdPct: 75,
   averageThresholdPct: 55,
   rewardEligibilityMinPurityPct: 40,
-  perVerifiedBagInr: 5,
+  perVerifiedBagInr: 0,
   categoryRatesInrPerKg: {
-    plastic: 10,
-    paper: 5,
-    cardboard: 5,
-    glass: 5,
-    metal: 15,
-    other: 4,
+    plastic: 12,
+    paper: 12,
+    cardboard: 12,
+    glass: 12,
+    metal: 12,
+    other: 3,
   },
-  cleanBagBonusInr: 2,
+  cleanBagBonusInr: 0,
   streakMilestoneBonuses: {
-    3: 15,
-    5: 25,
-    10: 50,
-    25: 150,
-    50: 350,
+    3: 0,
+    5: 0,
+    10: 0,
+    25: 0,
+    50: 0,
   },
   consistencyMonthlyBagsTarget: 4,
-  consistencyBonusInr: 20,
+  consistencyBonusInr: 0,
 };
+
+export function getPurityQualityFactor(
+  purityPct: number,
+  config: RecyclingRewardConfig
+): { factor: number; label: string } {
+  if (purityPct >= config.excellentThresholdPct) {
+    return { factor: 1.0, label: 'Full Pay (1.0×)' };
+  }
+  if (purityPct >= 60) {
+    return { factor: 0.5, label: 'Half Pay (0.5×)' };
+  }
+  if (purityPct >= config.rewardEligibilityMinPurityPct) {
+    return { factor: 0.1, label: 'Minimal Pay (0.1×)' };
+  }
+  return { factor: 0, label: 'Rejected (0×)' };
+}
+
+export function getBagColorRatePerKg(
+  bagColor: 'green' | 'blue',
+  config: RecyclingRewardConfig
+): number {
+  return bagColor === 'green'
+    ? config.greenBagRateInrPerKg ?? 3
+    : config.blueBagRateInrPerKg ?? 12;
+}
 
 export function calculateBagPurity(acceptedWeightKg: number, measuredWeightKg: number): number {
   if (!Number.isFinite(measuredWeightKg) || measuredWeightKg <= 0) return 0;
@@ -70,63 +97,62 @@ export function classifyPurity(purityPct: number, config: RecyclingRewardConfig)
 }
 
 export function calculateBagReward(params: {
+  bagColor?: 'green' | 'blue';
   acceptedWeightKg: number;
   purityPct: number;
-  wasteCategory: WasteMaterialCategory;
+  wasteCategory?: WasteMaterialCategory;
   isCleanBag: boolean;
   newCleanStreak: number;
   alreadyUnlockedMilestones: number[];
   config: RecyclingRewardConfig;
 }): { breakdown: BagRewardBreakdown; milestoneUnlocked?: number } {
   const {
+    bagColor = 'blue',
     acceptedWeightKg,
     purityPct,
-    wasteCategory,
     isCleanBag,
     newCleanStreak,
     alreadyUnlockedMilestones,
     config,
   } = params;
 
-  if (purityPct < config.rewardEligibilityMinPurityPct || acceptedWeightKg <= 0) {
+  const ratePerKgInr = getBagColorRatePerKg(bagColor, config);
+  const { factor: qualityFactor } = getPurityQualityFactor(purityPct, config);
+
+  let milestoneUnlocked: number | undefined;
+  if (isCleanBag) {
+    for (const m of STREAK_MILESTONES) {
+      if (newCleanStreak >= m && !alreadyUnlockedMilestones.includes(m)) {
+        milestoneUnlocked = m;
+      }
+    }
+  }
+
+  if (qualityFactor <= 0 || acceptedWeightKg <= 0) {
     return {
       breakdown: {
+        ratePerKgInr,
+        qualityFactor: 0,
         bagRewardInr: 0,
         weightRewardInr: 0,
         purityBonusInr: 0,
         streakBonusInr: 0,
         totalRewardInr: 0,
       },
+      milestoneUnlocked,
     };
   }
 
-  const bagRewardInr = Number(config.perVerifiedBagInr.toFixed(2));
-  const rate = config.categoryRatesInrPerKg[wasteCategory] ?? config.categoryRatesInrPerKg.other ?? 4;
-  const weightRewardInr = Number((acceptedWeightKg * rate).toFixed(2));
-  const purityBonusInr = isCleanBag ? Number(config.cleanBagBonusInr.toFixed(2)) : 0;
-
-  let streakBonusInr = 0;
-  let milestoneUnlocked: number | undefined;
-  if (isCleanBag) {
-    for (const m of STREAK_MILESTONES) {
-      if (newCleanStreak >= m && !alreadyUnlockedMilestones.includes(m)) {
-        const bonus = config.streakMilestoneBonuses[m] ?? 0;
-        streakBonusInr = Number((streakBonusInr + bonus).toFixed(2));
-        milestoneUnlocked = m;
-      }
-    }
-  }
-
-  const totalRewardInr = Number(
-    (bagRewardInr + weightRewardInr + purityBonusInr + streakBonusInr).toFixed(2)
-  );
+  const totalRewardInr = Number((acceptedWeightKg * ratePerKgInr * qualityFactor).toFixed(2));
 
   return {
     breakdown: {
-      bagRewardInr,
-      weightRewardInr,
-      purityBonusInr,
-      streakBonusInr,
+      ratePerKgInr,
+      qualityFactor,
+      bagRewardInr: 0,
+      weightRewardInr: totalRewardInr,
+      purityBonusInr: 0,
+      streakBonusInr: 0,
       totalRewardInr,
     },
     milestoneUnlocked,
@@ -138,8 +164,8 @@ export function estimatePendingBagReward(
   config: RecyclingRewardConfig
 ): number {
   if (bag.status !== 'pending') return 0;
-  const rate = config.categoryRatesInrPerKg[bag.wasteCategory] ?? 4;
-  return Number((config.perVerifiedBagInr + bag.submittedWeightKg * rate).toFixed(2));
+  const rate = getBagColorRatePerKg(bag.bagColor, config);
+  return Number((bag.submittedWeightKg * rate).toFixed(2));
 }
 
 function getMonthKey(isoDate: string): string {
@@ -289,13 +315,21 @@ export function computeResidentPerformance(params: {
     uniqueBags.reduce((s, b) => s + (b.measuredWeightKg ?? b.submittedWeightKg ?? 0), 0).toFixed(1)
   );
 
-  // Earnings breakdown from verified bags
+  // Earnings breakdown from verified bags (strictly ₹3/kg Green, ₹12/kg Blue × quality factor)
+  let greenBagEarningsInr = 0;
+  let blueBagEarningsInr = 0;
   let bagBasedEarningsInr = 0;
   let weightBasedEarningsInr = 0;
   let purityBonusesInr = 0;
   let streakBonusesInr = 0;
 
   for (const bag of verifiedBags) {
+    const amt = bag.rewardCreditedAmount ?? bag.rewardBreakdown?.totalRewardInr ?? 0;
+    if (bag.bagColor === 'green') {
+      greenBagEarningsInr += amt;
+    } else {
+      blueBagEarningsInr += amt;
+    }
     if (bag.rewardBreakdown) {
       bagBasedEarningsInr += bag.rewardBreakdown.bagRewardInr;
       weightBasedEarningsInr += bag.rewardBreakdown.weightRewardInr;
@@ -314,7 +348,7 @@ export function computeResidentPerformance(params: {
       .toFixed(2)
   );
   const recyclingLifetimeEarningsInr = Number(
-    (bagBasedEarningsInr + weightBasedEarningsInr + purityBonusesInr + streakBonusesInr).toFixed(2)
+    (greenBagEarningsInr + blueBagEarningsInr).toFixed(2)
   );
 
   // Trends
@@ -372,6 +406,8 @@ export function computeResidentPerformance(params: {
     lifetimeRecycledWeightKg: Number(totalAcceptedWeightKg.toFixed(1)),
     categoryWeightsKg,
 
+    greenBagEarningsInr: Number(greenBagEarningsInr.toFixed(2)),
+    blueBagEarningsInr: Number(blueBagEarningsInr.toFixed(2)),
     bagBasedEarningsInr: Number(bagBasedEarningsInr.toFixed(2)),
     weightBasedEarningsInr: Number(weightBasedEarningsInr.toFixed(2)),
     purityBonusesInr: Number(purityBonusesInr.toFixed(2)),

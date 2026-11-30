@@ -25,7 +25,6 @@ import {
   calculateBagPurity,
   classifyPurity,
   computeResidentPerformance,
-  STREAK_MILESTONES,
   WASTE_CATEGORIES,
   WASTE_CATEGORY_LABELS,
 } from '../utils/recyclingPerformance';
@@ -64,6 +63,8 @@ export const AdminRecyclingPerformanceTab: React.FC<AdminRecyclingPerformanceTab
   onAuditBag,
 }) => {
   // Configurable Form State synced with rewardConfig
+  const [greenBagRate, setGreenBagRate] = useState(String(rewardConfig.greenBagRateInrPerKg ?? 3));
+  const [blueBagRate, setBlueBagRate] = useState(String(rewardConfig.blueBagRateInrPerKg ?? 12));
   const [cleanThresholdPct, setCleanThresholdPct] = useState(String(rewardConfig.cleanThresholdPct));
   const [excellentThresholdPct, setExcellentThresholdPct] = useState(
     String(rewardConfig.excellentThresholdPct)
@@ -75,51 +76,17 @@ export const AdminRecyclingPerformanceTab: React.FC<AdminRecyclingPerformanceTab
   const [eligibilityMinPct, setEligibilityMinPct] = useState(
     String(rewardConfig.rewardEligibilityMinPurityPct)
   );
-  const [perVerifiedBagInr, setPerVerifiedBagInr] = useState(
-    String(rewardConfig.perVerifiedBagInr)
-  );
-  const [cleanBagBonusInr, setCleanBagBonusInr] = useState(String(rewardConfig.cleanBagBonusInr));
-  const [categoryRates, setCategoryRates] = useState<Record<WasteMaterialCategory, string>>(() => ({
-    plastic: String(rewardConfig.categoryRatesInrPerKg.plastic),
-    paper: String(rewardConfig.categoryRatesInrPerKg.paper),
-    cardboard: String(rewardConfig.categoryRatesInrPerKg.cardboard),
-    glass: String(rewardConfig.categoryRatesInrPerKg.glass),
-    metal: String(rewardConfig.categoryRatesInrPerKg.metal),
-    other: String(rewardConfig.categoryRatesInrPerKg.other),
-  }));
-  const [milestoneBonuses, setMilestoneBonuses] = useState<Record<string, string>>(() => ({
-    '3': String(rewardConfig.streakMilestoneBonuses['3'] ?? 15),
-    '5': String(rewardConfig.streakMilestoneBonuses['5'] ?? 25),
-    '10': String(rewardConfig.streakMilestoneBonuses['10'] ?? 50),
-    '25': String(rewardConfig.streakMilestoneBonuses['25'] ?? 150),
-    '50': String(rewardConfig.streakMilestoneBonuses['50'] ?? 350),
-  }));
   const [savingConfig, setSavingConfig] = useState(false);
 
   // Sync inputs when backend rewardConfig updates
   useEffect(() => {
+    setGreenBagRate(String(rewardConfig.greenBagRateInrPerKg ?? 3));
+    setBlueBagRate(String(rewardConfig.blueBagRateInrPerKg ?? 12));
     setCleanThresholdPct(String(rewardConfig.cleanThresholdPct));
     setExcellentThresholdPct(String(rewardConfig.excellentThresholdPct));
     setGoodThresholdPct(String(rewardConfig.goodThresholdPct));
     setAverageThresholdPct(String(rewardConfig.averageThresholdPct));
     setEligibilityMinPct(String(rewardConfig.rewardEligibilityMinPurityPct));
-    setPerVerifiedBagInr(String(rewardConfig.perVerifiedBagInr));
-    setCleanBagBonusInr(String(rewardConfig.cleanBagBonusInr));
-    setCategoryRates({
-      plastic: String(rewardConfig.categoryRatesInrPerKg.plastic),
-      paper: String(rewardConfig.categoryRatesInrPerKg.paper),
-      cardboard: String(rewardConfig.categoryRatesInrPerKg.cardboard),
-      glass: String(rewardConfig.categoryRatesInrPerKg.glass),
-      metal: String(rewardConfig.categoryRatesInrPerKg.metal),
-      other: String(rewardConfig.categoryRatesInrPerKg.other),
-    });
-    setMilestoneBonuses({
-      '3': String(rewardConfig.streakMilestoneBonuses['3'] ?? 15),
-      '5': String(rewardConfig.streakMilestoneBonuses['5'] ?? 25),
-      '10': String(rewardConfig.streakMilestoneBonuses['10'] ?? 50),
-      '25': String(rewardConfig.streakMilestoneBonuses['25'] ?? 150),
-      '50': String(rewardConfig.streakMilestoneBonuses['50'] ?? 350),
-    });
   }, [rewardConfig]);
 
   // Bag Audit Filter & Modal
@@ -138,28 +105,13 @@ export const AdminRecyclingPerformanceTab: React.FC<AdminRecyclingPerformanceTab
     setSavingConfig(true);
     try {
       const res = await onSaveRewardConfig({
+        greenBagRateInrPerKg: Number(greenBagRate),
+        blueBagRateInrPerKg: Number(blueBagRate),
         cleanThresholdPct: Number(cleanThresholdPct),
         excellentThresholdPct: Number(excellentThresholdPct),
         goodThresholdPct: Number(goodThresholdPct),
         averageThresholdPct: Number(averageThresholdPct),
         rewardEligibilityMinPurityPct: Number(eligibilityMinPct),
-        perVerifiedBagInr: Number(perVerifiedBagInr),
-        cleanBagBonusInr: Number(cleanBagBonusInr),
-        categoryRatesInrPerKg: {
-          plastic: Number(categoryRates.plastic),
-          paper: Number(categoryRates.paper),
-          cardboard: Number(categoryRates.cardboard),
-          glass: Number(categoryRates.glass),
-          metal: Number(categoryRates.metal),
-          other: Number(categoryRates.other),
-        },
-        streakMilestoneBonuses: {
-          '3': Number(milestoneBonuses['3']),
-          '5': Number(milestoneBonuses['5']),
-          '10': Number(milestoneBonuses['10']),
-          '25': Number(milestoneBonuses['25']),
-          '50': Number(milestoneBonuses['50']),
-        },
       });
       if (res.success) {
         onShowToast('Purity thresholds & recycling reward structure updated and synced across devices.');
@@ -291,7 +243,7 @@ export const AdminRecyclingPerformanceTab: React.FC<AdminRecyclingPerformanceTab
             ₹{totalRewardsPaid.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
           </p>
           <p className="mt-1 text-xs text-slate-500">
-            Per bag: ₹{rewardConfig.perVerifiedBagInr} · Clean bonus: ₹{rewardConfig.cleanBagBonusInr}
+            Green: ₹{rewardConfig.greenBagRateInrPerKg ?? 3}/kg · Blue: ₹{rewardConfig.blueBagRateInrPerKg ?? 12}/kg
           </p>
         </div>
       </div>
@@ -302,16 +254,16 @@ export const AdminRecyclingPerformanceTab: React.FC<AdminRecyclingPerformanceTab
           <div>
             <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
               <Settings className="h-5 w-5 text-[#2E7D32] dark:text-emerald-400" />
-              <span>Configure Purity Thresholds &amp; Recycling Reward Structure</span>
+              <span>Configure Purity Thresholds &amp; Bag Color Rates</span>
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              All future bag verifications and resident dashboards immediately use these live rules.
+              Payouts calculate purely from verified accepted kg × Green/Blue rate × quality factor (≥90% 1.0× · 60–89% 0.5× · 40–59% 0.1×).
             </p>
           </div>
         </div>
 
         <form onSubmit={handleSaveConfigSubmit} className="space-y-5">
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             {/* Thresholds */}
             <div className="rounded-xl border border-slate-200 bg-slate-50/50 p-4 space-y-2.5 dark:border-slate-800 dark:bg-slate-800/40">
               <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
@@ -341,7 +293,7 @@ export const AdminRecyclingPerformanceTab: React.FC<AdminRecyclingPerformanceTab
                   />
                 </label>
                 <label className="block">
-                  <span className="text-[11px] font-semibold text-slate-500">Excellent Min %</span>
+                  <span className="text-[11px] font-semibold text-slate-500">Excellent / Full Pay Min %</span>
                   <input
                     type="number"
                     min="1"
@@ -376,77 +328,41 @@ export const AdminRecyclingPerformanceTab: React.FC<AdminRecyclingPerformanceTab
               </div>
             </div>
 
-            {/* Category Rates (₹/kg) */}
-            <div className="rounded-xl border border-slate-200 bg-slate-50/50 p-4 space-y-2.5 dark:border-slate-800 dark:bg-slate-800/40">
+            {/* Green vs Blue Bag Color Rates */}
+            <div className="rounded-xl border border-slate-200 bg-slate-50/50 p-4 space-y-3 dark:border-slate-800 dark:bg-slate-800/40">
               <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
-                Material Rates (₹ / Accepted kg)
+                Standard Bag Payout Rates (₹ / Accepted kg)
               </h3>
-              <div className="grid grid-cols-2 gap-2 text-xs">
-                {WASTE_CATEGORIES.map((cat) => (
-                  <label key={cat} className="block">
-                    <span className="text-[11px] font-semibold text-slate-500">
-                      {WASTE_CATEGORY_LABELS[cat]}
-                    </span>
-                    <input
-                      type="number"
-                      step="0.5"
-                      min="0"
-                      value={categoryRates[cat]}
-                      onChange={(e) =>
-                        setCategoryRates((prev) => ({ ...prev, [cat]: e.target.value }))
-                      }
-                      className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
-                    />
-                  </label>
-                ))}
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 text-xs">
+                <label className="block rounded-lg border border-emerald-200 bg-emerald-50/60 p-3 dark:border-emerald-900/50 dark:bg-emerald-950/30">
+                  <span className="text-[11px] font-bold text-emerald-800 dark:text-emerald-300">
+                    Green Bag Rate (Wet / Organic · ₹/kg)
+                  </span>
+                  <input
+                    type="number"
+                    step="0.5"
+                    min="0"
+                    value={greenBagRate}
+                    onChange={(e) => setGreenBagRate(e.target.value)}
+                    className="mt-1.5 w-full rounded-lg border border-emerald-300 bg-white px-2.5 py-1.5 font-mono text-sm font-bold dark:border-emerald-800 dark:bg-slate-900 dark:text-white"
+                  />
+                </label>
+                <label className="block rounded-lg border border-blue-200 bg-blue-50/60 p-3 dark:border-blue-900/50 dark:bg-blue-950/30">
+                  <span className="text-[11px] font-bold text-blue-800 dark:text-blue-300">
+                    Blue Bag Rate (Dry / Recyclable · ₹/kg)
+                  </span>
+                  <input
+                    type="number"
+                    step="0.5"
+                    min="0"
+                    value={blueBagRate}
+                    onChange={(e) => setBlueBagRate(e.target.value)}
+                    className="mt-1.5 w-full rounded-lg border border-blue-300 bg-white px-2.5 py-1.5 font-mono text-sm font-bold dark:border-blue-800 dark:bg-slate-900 dark:text-white"
+                  />
+                </label>
               </div>
-            </div>
-
-            {/* Bag, Clean & Streak Bonuses */}
-            <div className="rounded-xl border border-slate-200 bg-slate-50/50 p-4 space-y-2.5 dark:border-slate-800 dark:bg-slate-800/40">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
-                Bag &amp; Clean Streak Bonuses (₹)
-              </h3>
-              <div className="grid grid-cols-2 gap-2 text-xs">
-                <label className="block">
-                  <span className="text-[11px] font-semibold text-slate-500">Per Verified Bag (₹)</span>
-                  <input
-                    type="number"
-                    step="0.5"
-                    min="0"
-                    value={perVerifiedBagInr}
-                    onChange={(e) => setPerVerifiedBagInr(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
-                  />
-                </label>
-                <label className="block">
-                  <span className="text-[11px] font-semibold text-slate-500">Clean Bag Bonus (₹)</span>
-                  <input
-                    type="number"
-                    step="0.5"
-                    min="0"
-                    value={cleanBagBonusInr}
-                    onChange={(e) => setCleanBagBonusInr(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
-                  />
-                </label>
-                {STREAK_MILESTONES.map((m) => (
-                  <label key={m} className="block">
-                    <span className="text-[11px] font-semibold text-slate-500">
-                      {m}-Clean Streak (₹)
-                    </span>
-                    <input
-                      type="number"
-                      step="1"
-                      min="0"
-                      value={milestoneBonuses[String(m)] ?? '0'}
-                      onChange={(e) =>
-                        setMilestoneBonuses((prev) => ({ ...prev, [String(m)]: e.target.value }))
-                      }
-                      className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
-                    />
-                  </label>
-                ))}
+              <div className="rounded-lg bg-white/80 p-3 text-[11px] text-slate-600 dark:bg-slate-900/60 dark:text-slate-300">
+                <span className="font-bold">Quality Multipliers:</span> ≥{excellentThresholdPct}% = <strong>1.0× Full Pay</strong> · 60–89% = <strong>0.5× Half Pay</strong> · {eligibilityMinPct}–59% = <strong>0.1× Minimal</strong> · &lt;{eligibilityMinPct}% = <strong>₹0</strong>
               </div>
             </div>
           </div>

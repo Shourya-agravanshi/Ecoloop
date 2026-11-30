@@ -454,6 +454,8 @@ export type BagSubmissionStatus = 'pending' | 'verified' | 'rejected';
 export type PurityCategory = 'Excellent' | 'Good' | 'Average' | 'Poor';
 
 export interface RecyclingRewardConfig {
+  greenBagRateInrPerKg: number;
+  blueBagRateInrPerKg: number;
   cleanThresholdPct: number;
   excellentThresholdPct: number;
   goodThresholdPct: number;
@@ -469,6 +471,8 @@ export interface RecyclingRewardConfig {
 }
 
 export interface BagRewardBreakdown {
+  ratePerKgInr?: number;
+  qualityFactor?: number;
   bagRewardInr: number;
   weightRewardInr: number;
   purityBonusInr: number;
@@ -539,6 +543,8 @@ export interface ResidentPerformanceMetrics {
   categoryWeightsKg: Record<WasteMaterialCategory, number>;
 
   // Earnings breakdown
+  greenBagEarningsInr: number;
+  blueBagEarningsInr: number;
   bagBasedEarningsInr: number;
   weightBasedEarningsInr: number;
   purityBonusesInr: number;

@@ -961,28 +961,34 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
                 </span>
                 <div>
                   <h3 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider">
-                    Official Active Recycling Reward Rates (Admin Configured)
+                    Official Recycling Payout Formula (Amount × Purity Quality)
                   </h3>
                   <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                    ₹{rewardConfig.perVerifiedBagInr}/verified bag + category ₹/kg + ₹{rewardConfig.cleanBagBonusInr} clean bonus (≥{rewardConfig.cleanThresholdPct}% purity) + streak milestones
+                    ≥{rewardConfig.excellentThresholdPct}% Full Pay (1.0×) · 60–89% Half Pay (0.5×) · {rewardConfig.rewardEligibilityMinPurityPct}–59% Minimal Pay (0.1×) · &lt;{rewardConfig.rewardEligibilityMinPurityPct}% Rejected (₹0)
                   </p>
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
-                {WASTE_CATEGORIES.map((cat) => (
-                  <div
-                    key={cat}
-                    className="flex items-center gap-1.5 rounded-xl bg-white/90 px-2.5 py-1.5 border border-slate-200 dark:bg-slate-800 dark:border-slate-700 shadow-2xs text-xs"
-                  >
-                    <span className="font-semibold text-slate-700 dark:text-slate-200">
-                      {WASTE_CATEGORY_LABELS[cat]}:
-                    </span>
-                    <span className="font-mono font-extrabold text-[#2E7D32] dark:text-emerald-400">
-                      ₹{rewardConfig.categoryRatesInrPerKg[cat]}/kg
-                    </span>
-                  </div>
-                ))}
+              <div className="flex flex-wrap items-center gap-2.5">
+                <div className="flex items-center gap-2 rounded-xl bg-white/90 px-3 py-1.5 border border-emerald-200 dark:bg-slate-800 dark:border-emerald-900/60 shadow-2xs">
+                  <span className="h-3 w-3 rounded-full bg-[#2E7D32] shrink-0" />
+                  <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                    Green Bag (Wet):
+                  </span>
+                  <span className="font-mono font-extrabold text-[#2E7D32] dark:text-emerald-400 text-xs">
+                    ₹{rewardConfig.greenBagRateInrPerKg.toFixed(2)} / kg
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-2 rounded-xl bg-white/90 px-3 py-1.5 border border-blue-200 dark:bg-slate-800 dark:border-blue-900/60 shadow-2xs">
+                  <span className="h-3 w-3 rounded-full bg-[#1565C0] shrink-0" />
+                  <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                    Blue Bag (Dry):
+                  </span>
+                  <span className="font-mono font-extrabold text-[#1565C0] dark:text-blue-400 text-xs">
+                    ₹{rewardConfig.blueBagRateInrPerKg.toFixed(2)} / kg
+                  </span>
+                </div>
               </div>
             </div>
           </div>
@@ -1700,7 +1706,7 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
                         : 'border-slate-200 text-slate-600 dark:border-slate-700 dark:text-slate-300'
                     }`}
                   >
-                    Blue Bag (Dry Recyclables)
+                    Blue Bag (₹{rewardConfig.blueBagRateInrPerKg}/kg · Dry)
                   </button>
                   <button
                     type="button"
@@ -1711,14 +1717,14 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
                         : 'border-slate-200 text-slate-600 dark:border-slate-700 dark:text-slate-300'
                     }`}
                   >
-                    Green Bag (Wet / Organics)
+                    Green Bag (₹{rewardConfig.greenBagRateInrPerKg}/kg · Wet)
                   </button>
                 </div>
               </div>
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
-                  Primary Waste Category
+                  Primary Contents (For Weight Tracking Only)
                 </label>
                 <select
                   value={bagFormCategory}
@@ -1727,7 +1733,7 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
                 >
                   {WASTE_CATEGORIES.map((cat) => (
                     <option key={cat} value={cat}>
-                      {WASTE_CATEGORY_LABELS[cat]} (₹{rewardConfig.categoryRatesInrPerKg[cat]}/kg)
+                      {WASTE_CATEGORY_LABELS[cat]}
                     </option>
                   ))}
                 </select>

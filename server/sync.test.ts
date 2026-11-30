@@ -551,7 +551,8 @@ async function runAllTests() {
     const resAfterSubmit = await apiJson(srv.baseUrl, '/api/residents/RES-1042', { token: devBToken });
     assert.equal(resAfterSubmit.body.resident.walletBalance, walletBeforeBags);
 
-    // 3. Worker verifies bag; tampered purityPct/rewardAmount fields must be ignored by server
+    // 3. Worker verifies Blue bag; tampered purityPct/rewardAmount fields must be ignored by server
+    // Payout uses strictly ₹12/kg (Blue) × acceptedWeightKg × qualityFactor (95% -> 1.0×)
     const verifyRes = await apiJson(srv.baseUrl, `/api/bags/${createdBagId}/verify`, {
       method: 'POST',
       token: workerToken,
@@ -568,17 +569,16 @@ async function runAllTests() {
     assert.equal(verifyRes.status, 200);
     assert.equal(verifyRes.body.bag.purityPct, 95);
     assert.equal(verifyRes.body.bag.purityCategory, 'Excellent');
-    // Seed RES-1042 already had cleanStreak 4; 5th consecutive clean bag unlocks milestone 5 (+₹25)
-    // ₹5 (bag) + 4.75*₹10 (47.5) + ₹2 (clean) + ₹25 (milestone 5) = ₹79.5
-    assert.equal(verifyRes.body.bag.rewardCreditedAmount, 79.5);
-    assert.equal(Number((verifyRes.body.newBalance - walletBeforeBags).toFixed(2)), 79.5);
+    // 4.75 kg × ₹12/kg (Blue) × 1.0 (Full Pay) = ₹57.00
+    assert.equal(verifyRes.body.bag.rewardCreditedAmount, 57);
+    assert.equal(Number((verifyRes.body.newBalance - walletBeforeBags).toFixed(2)), 57);
     await sseB3.waitForEvent('bag_verified');
 
     // Device B confirms synced balance
     const devBWallet = await apiJson(srv.baseUrl, '/api/residents/RES-1042', { token: devBToken });
     assert.equal(devBWallet.body.resident.walletBalance, verifyRes.body.newBalance);
 
-    // 4. Reverification applies exact delta without duplicating bag/clean/streak bonuses
+    // 4. Reverification applies exact delta (4.5 kg × ₹12 × 1.0 = ₹54 -> delta -₹3.00)
     const reverifyRes = await apiJson(srv.baseUrl, `/api/bags/${createdBagId}/verify`, {
       method: 'POST',
       token: adminToken,
@@ -591,11 +591,11 @@ async function runAllTests() {
     });
     assert.equal(reverifyRes.status, 200);
     assert.equal(reverifyRes.body.bag.purityPct, 90);
-    // Reduced by 0.25 kg plastic = -₹2.50 delta
-    assert.equal(reverifyRes.body.bag.rewardCreditedAmount, 77);
-    assert.equal(Number((reverifyRes.body.newBalance - verifyRes.body.newBalance).toFixed(2)), -2.5);
+    assert.equal(reverifyRes.body.bag.rewardCreditedAmount, 54);
+    assert.equal(Number((reverifyRes.body.newBalance - verifyRes.body.newBalance).toFixed(2)), -3);
 
-    // 5. Low-purity verified bag resets currentCleanStreak to 0, while saved milestones remain!
+    // 5. Low-purity verified bag (60% -> 0.5× Half Pay: 1.2kg × ₹12 × 0.5 = ₹7.20)
+    // Also resets currentCleanStreak to 0, while saved milestone badge 5 remains!
     const lowBagCreate = await apiJson(srv.baseUrl, '/api/bags', {
       method: 'POST',
       token: devAToken,
@@ -610,10 +610,26 @@ async function runAllTests() {
     assert.equal(lowVerify.status, 200);
     assert.equal(lowVerify.body.bag.purityPct, 60);
     assert.equal(lowVerify.body.bag.purityCategory, 'Average');
+    assert.equal(lowVerify.body.bag.rewardCreditedAmount, 7.2);
 
-    const bootAfterLow = await apiJson(srv.baseUrl, '/api/bootstrap', { token: devBToken });
-    assert.equal(bootAfterLow.body.data.residents.find((r: any) => r.id === 'RES-1042').cleanStreak, 0);
-    assert.ok(bootAfterLow.body.data.unlockedMilestonesByResident['RES-1042'].includes(5));
+    // Also verify Green bag rate is strictly ₹3/kg (4.0 kg @ 100% -> 4.0 × ₹3 × 1.0 = ₹12.00)
+    const greenBagCreate = await apiJson(srv.baseUrl, '/api/bags', {
+      method: 'POST',
+      token: devAToken,
+      body: { residentId: 'RES-1042', bagColor: 'green', wasteCategory: 'other', submittedWeightKg: 4.0 },
+    });
+    assert.equal(greenBagCreate.status, 201);
+    const greenVerify = await apiJson(srv.baseUrl, `/api/bags/${greenBagCreate.body.bag.id}/verify`, {
+      method: 'POST',
+      token: workerToken,
+      body: { measuredWeightKg: 4.0, acceptedWeightKg: 4.0, rejectedWeightKg: 0, wasteCategory: 'other' },
+    });
+    assert.equal(greenVerify.status, 200);
+    assert.equal(greenVerify.body.bag.rewardCreditedAmount, 12);
+
+    const bootAfterGreen = await apiJson(srv.baseUrl, '/api/bootstrap', { token: devBToken });
+    assert.equal(bootAfterGreen.body.data.residents.find((r: any) => r.id === 'RES-1042').cleanStreak, 1);
+    assert.ok(bootAfterGreen.body.data.unlockedMilestonesByResident['RES-1042'].includes(5));
 
     // 6. Rejecting pending seed bag BAG-2026-906 awards ₹0 and keeps streak unaffected
     const rejectPendingRes = await apiJson(srv.baseUrl, '/api/bags/BAG-2026-906/verify', {
@@ -629,18 +645,19 @@ async function runAllTests() {
     const workerCfgAttempt = await apiJson(srv.baseUrl, '/api/reward-config', {
       method: 'PATCH',
       token: workerToken,
-      body: { perVerifiedBagInr: 99 },
+      body: { blueBagRateInrPerKg: 99 },
     });
     assert.equal(workerCfgAttempt.status, 403);
 
     const adminCfgUpdate = await apiJson(srv.baseUrl, '/api/reward-config', {
       method: 'PATCH',
       token: adminToken,
-      body: { cleanThresholdPct: 88, perVerifiedBagInr: 8 },
+      body: { cleanThresholdPct: 88, greenBagRateInrPerKg: 4, blueBagRateInrPerKg: 14 },
     });
     assert.equal(adminCfgUpdate.status, 200);
     assert.equal(adminCfgUpdate.body.config.cleanThresholdPct, 88);
-    assert.equal(adminCfgUpdate.body.config.perVerifiedBagInr, 8);
+    assert.equal(adminCfgUpdate.body.config.greenBagRateInrPerKg, 4);
+    assert.equal(adminCfgUpdate.body.config.blueBagRateInrPerKg, 14);
     await sseB3.waitForEvent('reward_config_updated');
     sseB3.close();
     console.log('✅ Test 10 Passed: Complete bag purity, streak/milestones, delta reward, config & SSE sync verified');

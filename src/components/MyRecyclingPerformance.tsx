@@ -38,6 +38,8 @@ import type {
 } from '../types';
 import {
   estimatePendingBagReward,
+  getBagColorRatePerKg,
+  getPurityQualityFactor,
   STREAK_MILESTONES,
   WASTE_CATEGORIES,
   WASTE_CATEGORY_LABELS,
@@ -321,7 +323,7 @@ export const MyRecyclingPerformance: React.FC<MyRecyclingPerformanceProps> = ({
             ₹{perf.lifetimeEarningsInr.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
           </p>
           <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-            Bag ₹{perf.bagBasedEarningsInr.toFixed(0)} + Wt ₹{perf.weightBasedEarningsInr.toFixed(0)} + Purity ₹{perf.purityBonusesInr.toFixed(0)} + Streak ₹{perf.streakBonusesInr.toFixed(0)}
+            Green (₹{config.greenBagRateInrPerKg}/kg): ₹{perf.greenBagEarningsInr.toFixed(2)} + Blue (₹{config.blueBagRateInrPerKg}/kg): ₹{perf.blueBagEarningsInr.toFixed(2)}
           </p>
         </div>
 
@@ -465,15 +467,13 @@ export const MyRecyclingPerformance: React.FC<MyRecyclingPerformanceProps> = ({
               />
             </div>
             <p className="mt-1 text-[10px] font-semibold text-slate-500 dark:text-slate-400">
-              {progressPct}% toward {nextMilestone}-bag streak (+₹
-              {config.streakMilestoneBonuses[String(nextMilestone)] ?? 0} bonus)
+              {progressPct}% toward {nextMilestone}-bag clean milestone badge
             </p>
           </div>
 
           <div className="mt-4 grid grid-cols-5 gap-1.5">
             {STREAK_MILESTONES.map((milestone) => {
               const unlocked = perf.unlockedMilestones.includes(milestone);
-              const bonusInr = config.streakMilestoneBonuses[String(milestone)] || 0;
               return (
                 <div
                   key={milestone}
@@ -485,7 +485,7 @@ export const MyRecyclingPerformance: React.FC<MyRecyclingPerformanceProps> = ({
                 >
                   <Trophy className={`h-4 w-4 ${unlocked ? 'text-amber-500' : 'opacity-40'}`} />
                   <span className="mt-1 text-xs font-extrabold">{milestone}</span>
-                  <span className="text-[9px] font-semibold">₹{bonusInr}</span>
+                  <span className="text-[9px] font-semibold">{unlocked ? 'Unlocked' : 'Badge'}</span>
                 </div>
               );
             })}
@@ -498,19 +498,17 @@ export const MyRecyclingPerformance: React.FC<MyRecyclingPerformanceProps> = ({
             Waste Category Breakdown (Verified kg)
           </h3>
           <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-            Admin rates apply per accepted recyclable kg by category
+            Weight composition tracked across verified bags (payout uses Green ₹{config.greenBagRateInrPerKg}/kg &amp; Blue ₹{config.blueBagRateInrPerKg}/kg)
           </p>
           <div className="mt-3 space-y-2.5">
             {WASTE_CATEGORIES.map((cat) => {
               const kg = perf.categoryWeightsKg[cat] || 0;
               const widthPct = kg > 0 ? Math.max(4, Math.round((kg / maxCategoryKg) * 100)) : 0;
-              const rate = config.categoryRatesInrPerKg[cat] || 0;
               return (
                 <div key={cat}>
                   <div className="flex items-center justify-between text-xs">
                     <span className="font-semibold text-slate-700 dark:text-slate-200">
-                      {WASTE_CATEGORY_LABELS[cat]}{' '}
-                      <span className="text-[10px] text-slate-400">(₹{rate}/kg)</span>
+                      {WASTE_CATEGORY_LABELS[cat]}
                     </span>
                     <span className="font-mono-num font-bold text-slate-900 dark:text-white">
                       {kg.toFixed(2)} kg
@@ -534,38 +532,36 @@ export const MyRecyclingPerformance: React.FC<MyRecyclingPerformanceProps> = ({
             Wallet &amp; Reward Earnings Breakdown
           </h3>
           <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-            Only worker/admin verified bags generate wallet credits
+            Paid strictly by bag weight &amp; quality (≥90% 1.0× · 60–89% 0.5× · 40–59% 0.1×)
           </p>
           <div className="mt-3 space-y-2 text-xs">
+            <div className="flex items-center justify-between rounded-lg bg-emerald-50/70 px-3 py-2 dark:bg-emerald-950/30">
+              <span className="font-semibold text-emerald-900 dark:text-emerald-200">
+                Green Bag Earnings (₹{config.greenBagRateInrPerKg}/kg)
+              </span>
+              <span className="font-mono-num font-bold text-[#2E7D32] dark:text-emerald-400">
+                ₹{perf.greenBagEarningsInr.toFixed(2)}
+              </span>
+            </div>
+            <div className="flex items-center justify-between rounded-lg bg-blue-50/70 px-3 py-2 dark:bg-blue-950/30">
+              <span className="font-semibold text-blue-900 dark:text-blue-200">
+                Blue Bag Earnings (₹{config.blueBagRateInrPerKg}/kg)
+              </span>
+              <span className="font-mono-num font-bold text-[#1565C0] dark:text-blue-400">
+                ₹{perf.blueBagEarningsInr.toFixed(2)}
+              </span>
+            </div>
             <div className="flex items-center justify-between rounded-lg bg-slate-50 px-3 py-2 dark:bg-slate-800/60">
-              <span className="text-slate-600 dark:text-slate-300">
-                Bag-Based Rewards (₹{config.perVerifiedBagInr}/bag)
+              <span className="font-semibold text-slate-700 dark:text-slate-200">
+                Total Verified Bag Earnings
               </span>
               <span className="font-mono-num font-bold text-slate-900 dark:text-white">
-                ₹{perf.bagBasedEarningsInr.toFixed(2)}
-              </span>
-            </div>
-            <div className="flex items-center justify-between rounded-lg bg-slate-50 px-3 py-2 dark:bg-slate-800/60">
-              <span className="text-slate-600 dark:text-slate-300">Weight-Based Rewards</span>
-              <span className="font-mono-num font-bold text-slate-900 dark:text-white">
-                ₹{perf.weightBasedEarningsInr.toFixed(2)}
-              </span>
-            </div>
-            <div className="flex items-center justify-between rounded-lg bg-slate-50 px-3 py-2 dark:bg-slate-800/60">
-              <span className="text-slate-600 dark:text-slate-300">Clean Bag / Purity Bonuses</span>
-              <span className="font-mono-num font-bold text-emerald-700 dark:text-emerald-400">
-                ₹{perf.purityBonusesInr.toFixed(2)}
-              </span>
-            </div>
-            <div className="flex items-center justify-between rounded-lg bg-slate-50 px-3 py-2 dark:bg-slate-800/60">
-              <span className="text-slate-600 dark:text-slate-300">Clean Streak Milestone Bonuses</span>
-              <span className="font-mono-num font-bold text-amber-700 dark:text-amber-400">
-                ₹{perf.streakBonusesInr.toFixed(2)}
+                ₹{perf.lifetimeEarningsInr.toFixed(2)}
               </span>
             </div>
             <div className="border-t border-slate-200 pt-2 dark:border-slate-700 flex items-center justify-between">
               <span className="font-semibold text-slate-600 dark:text-slate-300">
-                Pending Bag Rewards (Est.)
+                Pending Bag Rewards (Est. at Full Pay)
               </span>
               <span className="font-mono-num font-bold text-blue-600 dark:text-blue-400">
                 ₹{perf.pendingRewardsInr.toFixed(2)}
@@ -654,6 +650,11 @@ export const MyRecyclingPerformance: React.FC<MyRecyclingPerformanceProps> = ({
                     bag.status === 'verified' &&
                     typeof bag.purityPct === 'number' &&
                     bag.purityPct >= config.cleanThresholdPct;
+                  const ratePerKg = getBagColorRatePerKg(bag.bagColor, config);
+                  const qualityInfo =
+                    bag.status === 'verified' && typeof bag.purityPct === 'number'
+                      ? getPurityQualityFactor(bag.purityPct, config)
+                      : null;
                   return (
                     <tr
                       key={bag.id}
@@ -669,21 +670,18 @@ export const MyRecyclingPerformance: React.FC<MyRecyclingPerformanceProps> = ({
                         </p>
                       </td>
                       <td className="px-3 py-3">
-                        <span className="font-semibold text-slate-800 dark:text-slate-200">
-                          {WASTE_CATEGORY_LABELS[bag.wasteCategory]}
-                        </span>
                         <span
-                          className={`ml-1.5 inline-block rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${
+                          className={`inline-block rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${
                             bag.bagColor === 'green'
                               ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
                               : 'bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300'
                           }`}
                         >
-                          {bag.bagColor}
+                          {bag.bagColor} · ₹{ratePerKg}/kg
                         </span>
-                        <p className="text-[10px] text-slate-400">
-                          Rate: ₹{config.categoryRatesInrPerKg[bag.wasteCategory] ?? 4}/kg + ₹{config.perVerifiedBagInr}/bag
-                        </p>
+                        <span className="ml-1.5 font-semibold text-slate-700 dark:text-slate-300">
+                          {WASTE_CATEGORY_LABELS[bag.wasteCategory]}
+                        </span>
                       </td>
                       <td className="font-mono-num px-3 py-3 text-right text-slate-700 dark:text-slate-300">
                         {bag.submittedWeightKg.toFixed(2)} kg
@@ -759,19 +757,12 @@ export const MyRecyclingPerformance: React.FC<MyRecyclingPerformanceProps> = ({
                             <span className="font-bold text-[#2E7D32] dark:text-emerald-400">
                               +₹{(bag.rewardCreditedAmount || 0).toFixed(2)}
                             </span>
-                            {bag.rewardBreakdown && (
-                              <p className="text-[10px] text-slate-400">
-                                ₹{bag.rewardBreakdown.bagRewardInr} bag + {(bag.acceptedWeightKg ?? 0).toFixed(1)}kg×₹
-                                {config.categoryRatesInrPerKg[bag.wasteCategory] ?? 4} (₹
-                                {bag.rewardBreakdown.weightRewardInr.toFixed(2)})
-                                {bag.rewardBreakdown.purityBonusInr > 0
-                                  ? ` + ₹${bag.rewardBreakdown.purityBonusInr} clean`
-                                  : ''}
-                                {bag.rewardBreakdown.streakBonusInr > 0
-                                  ? ` + ₹${bag.rewardBreakdown.streakBonusInr} streak`
-                                  : ''}
-                              </p>
-                            )}
+                            <p className="text-[10px] text-slate-400">
+                              {(bag.acceptedWeightKg ?? 0).toFixed(1)}kg × ₹
+                              {bag.rewardBreakdown?.ratePerKgInr ?? ratePerKg}/kg ×{' '}
+                              {(bag.rewardBreakdown?.qualityFactor ?? qualityInfo?.factor ?? 1).toFixed(1)}×{' '}
+                              ({qualityInfo?.label.split(' ')[0] || 'Pay'})
+                            </p>
                           </div>
                         ) : bag.status === 'pending' ? (
                           <div>
@@ -779,14 +770,13 @@ export const MyRecyclingPerformance: React.FC<MyRecyclingPerformanceProps> = ({
                               Est. ₹{estimatePendingBagReward(bag, config).toFixed(2)}
                             </span>
                             <p className="text-[10px] text-slate-400">
-                              Est: ₹{config.perVerifiedBagInr} bag + {bag.submittedWeightKg.toFixed(1)}kg×₹
-                              {config.categoryRatesInrPerKg[bag.wasteCategory] ?? 4}
+                              Est: {bag.submittedWeightKg.toFixed(1)}kg × ₹{ratePerKg}/kg (at 1.0×)
                             </p>
                           </div>
                         ) : (
                           <div>
                             <span className="text-slate-400">₹0.00</span>
-                            <p className="text-[10px] text-rose-400">Rejected</p>
+                            <p className="text-[10px] text-rose-400">Rejected (0×)</p>
                           </div>
                         )}
                       </td>

@@ -1755,6 +1755,7 @@ export class BackendDatabase {
       });
 
       const { breakdown, milestoneUnlocked } = calculateBagReward({
+        bagColor: bag.bagColor,
         acceptedWeightKg: accepted,
         purityPct,
         wasteCategory: category,
@@ -1911,8 +1912,13 @@ export class BackendDatabase {
         };
       }
 
-      if (merged.perVerifiedBagInr < 0 || merged.cleanBagBonusInr < 0) {
-        return { result: { success: false as const, error: 'Reward amounts cannot be negative.' } };
+      if (
+        merged.perVerifiedBagInr < 0 ||
+        merged.cleanBagBonusInr < 0 ||
+        merged.greenBagRateInrPerKg < 0 ||
+        merged.blueBagRateInrPerKg < 0
+      ) {
+        return { result: { success: false as const, error: 'Reward rates cannot be negative.' } };
       }
 
       state.rewardConfig = merged;
