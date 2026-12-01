@@ -36,6 +36,7 @@ import {
   getPurityQualityFactor,
 } from '../utils/recyclingPerformance';
 import { AnimatedMetricValue, InfoPopover } from './common/InteractiveUI';
+import { LiveCameraCapture, type CapturedCameraPhoto } from './common/LiveCameraCapture';
 
 interface AiPurityDemoProps {
   language: Language;
@@ -78,12 +79,14 @@ export const AiPurityDemo: React.FC<AiPurityDemoProps> = ({ language }) => {
     return store.subscribe(sync);
   }, []);
 
-  // Upload & Image Preview state
+  // Upload & Camera Image Preview state
   const [uploadedFileName, setUploadedFileName] = useState<string>('');
   const [uploadedFileSize, setUploadedFileSize] = useState<number>(0);
   const [uploadedMimeType, setUploadedMimeType] = useState<string>('image/jpeg');
   const [imageDataUrl, setImageDataUrl] = useState<string>('');
   const [imageDimensions, setImageDimensions] = useState<{ w: number; h: number } | null>(null);
+  const [imageSource, setImageSource] = useState<'upload' | 'camera' | null>(null);
+  const [isCameraOpen, setIsCameraOpen] = useState<boolean>(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
 
   // Bag configuration state
@@ -197,6 +200,8 @@ export const AiPurityDemo: React.FC<AiPurityDemoProps> = ({ language }) => {
         setUploadedFileSize(file.size);
         setUploadedMimeType(mimeLower === 'image/png' ? 'image/png' : 'image/jpeg');
         setImageDimensions({ w: img.naturalWidth, h: img.naturalHeight });
+        setImageSource('upload');
+        setIsCameraOpen(false);
         setAnalysisResult(null);
         setWorkflowState('image_ready');
       };
@@ -215,6 +220,7 @@ export const AiPurityDemo: React.FC<AiPurityDemoProps> = ({ language }) => {
     setUploadedFileName('');
     setUploadedFileSize(0);
     setImageDimensions(null);
+    setImageSource(null);
     setUploadError(null);
     setAnalysisResult(null);
     setAnalysisError(null);
@@ -224,8 +230,8 @@ export const AiPurityDemo: React.FC<AiPurityDemoProps> = ({ language }) => {
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
-  const handleRunAiCheck = async () => {
-    if (!imageDataUrl || workflowState === 'analyzing') return;
+  const runAiCheckForImage = async (targetDataUrl: string, targetMimeType: string) => {
+    if (!targetDataUrl || workflowState === 'analyzing') return;
     if (hasScaleWeight && parsedMeasuredWeight === null) {
       setAnalysisError({
         code: 'INVALID_WEIGHT',
@@ -241,8 +247,8 @@ export const AiPurityDemo: React.FC<AiPurityDemoProps> = ({ language }) => {
     setSubmittedBagRecord(null);
 
     const res = await store.analyzeBagPhoto({
-      imageData: imageDataUrl,
-      mimeType: uploadedMimeType,
+      imageData: targetDataUrl,
+      mimeType: targetMimeType,
       bagColor,
       measuredWeightKg: parsedMeasuredWeight,
     });
@@ -258,6 +264,28 @@ export const AiPurityDemo: React.FC<AiPurityDemoProps> = ({ language }) => {
 
     setAnalysisResult(res.analysis);
     setWorkflowState('success');
+  };
+
+  const handleRunAiCheck = () => {
+    void runAiCheckForImage(imageDataUrl, uploadedMimeType);
+  };
+
+  const handleUseCapturedPhoto = (photo: CapturedCameraPhoto) => {
+    setUploadError(null);
+    setAnalysisError(null);
+    setSubmitError(null);
+    setSubmittedBagRecord(null);
+    setAnalysisResult(null);
+    setImageDataUrl(photo.dataUrl);
+    setUploadedFileName(photo.fileName);
+    setUploadedFileSize(photo.byteSize);
+    setUploadedMimeType(photo.mimeType);
+    setImageDimensions({ w: photo.width, h: photo.height });
+    setImageSource('camera');
+    setIsCameraOpen(false);
+    setWorkflowState('image_ready');
+    if (fileInputRef.current) fileInputRef.current.value = '';
+    void runAiCheckForImage(photo.dataUrl, photo.mimeType);
   };
 
   const handleSubmitToQueue = async () => {
@@ -290,7 +318,11 @@ export const AiPurityDemo: React.FC<AiPurityDemoProps> = ({ language }) => {
         aiDetectedItems: analysisResult.detectedItems,
         aiModelUsed: analysisResult.modelUsed,
         isWeightVerifiedByScale: false,
-        verificationPhoto: photoUrl.startsWith('http') ? photoUrl : undefined,
+        verificationPhoto:
+          photoUrl.startsWith('http') ||
+          (photoUrl.startsWith('data:image/') && photoUrl.length <= 450_000)
+            ? photoUrl
+            : undefined,
         verificationNotes: `AI Pre-Check (${analysisResult.modelUsed}): Est. ${analysisResult.purityPct}% purity (${analysisResult.detectedItems.length} items detected). Awaiting physical worker weight & segregation verification.`,
       });
 
@@ -369,21 +401,33 @@ export const AiPurityDemo: React.FC<AiPurityDemoProps> = ({ language }) => {
             {t.aiDemoTitle}
           </h1>
           <p className="mt-1 max-w-3xl text-sm text-slate-600 dark:text-slate-400">
-            Upload a real photograph of your segregated waste bag. EcoLoop&apos;s server-side AI vision model inspects visible items, checks segregation against Green/Blue rules, computes purity independently from AI confidence, and estimates rewards awaiting physical verification.
+            Upload a real photograph or capture one directly from your camera. EcoLoop&apos;s server-side AI vision model inspects visible items, checks segregation against Green/Blue rules, computes purity independently from AI confidence, and estimates rewards awaiting physical verification.
           </p>
         </div>
       </div>
 
       {/* Main Responsive Workspace Grid */}
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
-        {/* LEFT COLUMN: Image Upload, Preview, Bag Config & Analyze Action */}
+        {/* LEFT COLUMN: Image Upload / Live Camera, Preview, Bag Config & Analyze Action */}
         <section className="space-y-5 rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 xl:col-span-6 dark:border-slate-800 dark:bg-slate-900">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-display text-base font-bold text-slate-900 dark:text-white">
-              1. Upload Waste Bag Photograph
+              1. Upload or Capture Waste Bag Photo
             </h2>
-            {imageDataUrl && (
-              <div className="flex items-center gap-2">
+            {imageDataUrl && !isCameraOpen && (
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setUploadError(null);
+                    setIsCameraOpen(true);
+                  }}
+                  disabled={workflowState === 'analyzing'}
+                  className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-bold text-[#2E7D32] hover:bg-emerald-100 disabled:opacity-50 dark:border-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-300"
+                >
+                  <Camera className="h-3 w-3" />
+                  Open Camera
+                </button>
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
@@ -425,38 +469,80 @@ export const AiPurityDemo: React.FC<AiPurityDemoProps> = ({ language }) => {
             </div>
           )}
 
-          {/* State 1 (Clean Upload Dropzone) vs Uploaded Original Aspect-Ratio Preview */}
-          {!imageDataUrl ? (
-            <label
+          {/* Live Camera Studio / Upload Dropzone / Original Aspect-Ratio Preview */}
+          {isCameraOpen ? (
+            <LiveCameraCapture
+              onUsePhoto={handleUseCapturedPhoto}
+              onClose={() => setIsCameraOpen(false)}
+              onFallbackToUpload={() => fileInputRef.current?.click()}
+              disabled={workflowState === 'analyzing'}
+            />
+          ) : !imageDataUrl ? (
+            <div
+              role="button"
+              tabIndex={0}
               onClick={() => fileInputRef.current?.click()}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  fileInputRef.current?.click();
+                }
+              }}
               className="group eco-card flex min-h-[260px] cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50/70 p-6 text-center hover:border-[#2E7D32] hover:bg-emerald-50/40 dark:border-slate-700 dark:bg-slate-800/40 dark:hover:border-emerald-500"
             >
               <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-100 text-[#2E7D32] transition-transform duration-200 group-hover:scale-110 dark:bg-emerald-950 dark:text-emerald-400">
                 <Upload className="h-7 w-7" />
               </div>
               <p className="mt-4 text-sm font-bold text-slate-900 dark:text-white">
-                Click to Upload Open Waste Bag Photo
+                Upload or Capture Open Waste Bag Photo
               </p>
               <p className="mt-1 max-w-sm text-xs text-slate-500 dark:text-slate-400">
-                Supports JPG, JPEG, and PNG up to 8 MB. Ensure items inside the bag are clearly visible under good lighting.
+                Supports JPG, JPEG, and PNG up to 8 MB, or use your device camera to capture a bag live. Ensure items inside are clearly visible.
               </p>
-              <span className="eco-btn mt-4 inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white dark:bg-emerald-600">
-                <Camera className="h-3.5 w-3.5" />
-                Choose Bag Image
-              </span>
-            </label>
+              <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    fileInputRef.current?.click();
+                  }}
+                  className="eco-btn inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white hover:bg-slate-800 dark:bg-slate-700 dark:hover:bg-slate-600"
+                >
+                  <Upload className="h-3.5 w-3.5" />
+                  Choose Bag Image
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setUploadError(null);
+                    setIsCameraOpen(true);
+                  }}
+                  className="eco-btn inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[#2E7D32] px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-[#256628] dark:bg-emerald-600 dark:hover:bg-emerald-500"
+                >
+                  <Camera className="h-3.5 w-3.5" />
+                  Open Camera
+                </button>
+              </div>
+            </div>
           ) : (
             <div className="space-y-2">
               <div className="flex min-h-[220px] max-h-[420px] w-full items-center justify-center overflow-hidden rounded-xl border border-slate-200 bg-slate-950/5 p-2 dark:border-slate-800 dark:bg-slate-950/60">
                 <img
                   src={imageDataUrl}
-                  alt={uploadedFileName || 'Uploaded waste bag'}
+                  alt={uploadedFileName || 'Waste bag photo'}
                   className="max-h-[396px] w-auto max-w-full rounded-lg object-contain shadow-xs"
                 />
               </div>
               <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-slate-500 dark:text-slate-400">
-                <span className="truncate font-semibold text-slate-700 dark:text-slate-300">
-                  {uploadedFileName}
+                <span className="inline-flex items-center gap-1.5 truncate font-semibold text-slate-700 dark:text-slate-300">
+                  {imageSource === 'camera' && (
+                    <span className="inline-flex items-center gap-1 rounded-md bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-[#2E7D32] dark:bg-emerald-950 dark:text-emerald-300">
+                      <Camera className="h-3 w-3" />
+                      Live Capture
+                    </span>
+                  )}
+                  <span className="truncate">{uploadedFileName}</span>
                 </span>
                 <span className="font-mono">
                   {formatBytes(uploadedFileSize)}
@@ -567,13 +653,17 @@ export const AiPurityDemo: React.FC<AiPurityDemoProps> = ({ language }) => {
           <button
             type="button"
             onClick={handleRunAiCheck}
-            disabled={!imageDataUrl || workflowState === 'analyzing'}
+            disabled={!imageDataUrl || isCameraOpen || workflowState === 'analyzing'}
             className="group eco-btn flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-[#2E7D32] px-5 py-3 text-sm font-bold text-white shadow-xs hover:bg-[#256628] disabled:cursor-not-allowed disabled:opacity-50"
           >
             {workflowState === 'analyzing' ? (
               <>
                 <Loader2 className="h-5 w-5 animate-spin" />
-                <span>Analyzing uploaded photograph with AI vision...</span>
+                <span>
+                  {imageSource === 'camera'
+                    ? 'Analyzing captured bag photo with AI vision...'
+                    : 'Analyzing uploaded photograph with AI vision...'}
+                </span>
               </>
             ) : (
               <>
@@ -595,7 +685,9 @@ export const AiPurityDemo: React.FC<AiPurityDemoProps> = ({ language }) => {
                 <div className="flex min-h-[260px] flex-col items-center justify-center text-center">
                   <Loader2 className="h-10 w-10 animate-spin text-[#2E7D32]" />
                   <h3 className="mt-4 font-display text-base font-bold text-slate-900 dark:text-white">
-                    Inspecting Uploaded Waste Photograph
+                    {imageSource === 'camera'
+                      ? 'Inspecting Captured Waste Bag Photo'
+                      : 'Inspecting Uploaded Waste Photograph'}
                   </h3>
                   <p className="mt-1 max-w-md text-xs text-slate-500 dark:text-slate-400">
                     Detecting individual objects, evaluating Green/Blue rule compliance, separating recognition confidence from purity, and preparing reward estimate...
@@ -624,7 +716,7 @@ export const AiPurityDemo: React.FC<AiPurityDemoProps> = ({ language }) => {
                     className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white hover:bg-slate-800 dark:bg-emerald-600"
                   >
                     <RefreshCw className="h-3.5 w-3.5" />
-                    Retry Analysis (Keep Uploaded Photo)
+                    Retry Analysis (Keep Photo)
                   </button>
                 </div>
               ) : (
@@ -639,8 +731,8 @@ export const AiPurityDemo: React.FC<AiPurityDemoProps> = ({ language }) => {
                   </h3>
                   <p className="mt-1 max-w-md text-xs text-slate-500 dark:text-slate-400">
                     {imageDataUrl
-                      ? `Selected: ${bagColor === 'green' ? 'Green Bag' : 'Blue Bag'}${parsedMeasuredWeight ? ` · Measured ${parsedMeasuredWeight.toFixed(2)} kg` : ' · Visual composition mode'}. Click Run AI Purity Check to inspect the uploaded image.`
-                      : 'Upload an actual bag photograph on the left. No sample detections or fabricated purity percentages are displayed prior to scanning your image.'}
+                      ? `Selected: ${bagColor === 'green' ? 'Green Bag' : 'Blue Bag'}${parsedMeasuredWeight ? ` · Measured ${parsedMeasuredWeight.toFixed(2)} kg` : ' · Visual composition mode'}. Click Run AI Purity Check to inspect the image.`
+                      : 'Upload an actual bag photograph or open your camera on the left. No sample detections or fabricated purity percentages are displayed prior to scanning your image.'}
                   </p>
                 </div>
               )}

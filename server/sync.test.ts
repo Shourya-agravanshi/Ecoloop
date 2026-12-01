@@ -13,6 +13,10 @@ import {
   computeLeaderboardForPeriod,
   DEFAULT_SCORING_CONFIG,
 } from '../src/utils/leaderboardScoring';
+import {
+  extractOptimizedFrameFromVideo,
+  mapMediaError,
+} from '../src/components/common/LiveCameraCapture';
 import type { RecyclingBagRecord, ResidentProfile } from '../src/types';
 
 async function startTestServer(
@@ -1523,6 +1527,105 @@ async function runAllTests() {
 
     console.log('✅ Test 14 Passed: Cloud Firestore CRUD, multi-instance hydration, Storage photo URLs & auth lookup verified');
 
+    // =====================================================================
+    // TEST 15: Live Camera Capture Frame Optimization, Error Mapping & AI Pipeline
+    // =====================================================================
+    assert.equal(mapMediaError({ name: 'NotAllowedError' }).code, 'PERMISSION_DENIED');
+    assert.equal(mapMediaError({ name: 'NotFoundError' }).code, 'NO_CAMERA');
+    assert.equal(mapMediaError({ name: 'NotReadableError' }).code, 'CAMERA_IN_USE');
+
+    // Unready video element rejects safely
+    const unreadyCapture = extractOptimizedFrameFromVideo({ videoWidth: 0, videoHeight: 0 } as HTMLVideoElement);
+    assert.equal(unreadyCapture.ok, false);
+
+    // Valid active 4K stream scales down to max 1600px edge and emits JPEG compatible with /api/ai/analyze-bag
+    const syntheticJpegBytes = Buffer.concat([
+      Buffer.from([0xff, 0xd8, 0xff, 0xe0]),
+      Buffer.from('CAMERA_LIVE_BAG_CAPTURE_FRAME_TEST_PAYLOAD'.padEnd(256, '_'), 'utf8'),
+      Buffer.from([0xff, 0xd9]),
+    ]);
+    const syntheticJpegDataUrl = `data:image/jpeg;base64,${syntheticJpegBytes.toString('base64')}`;
+    const prevDocument = (globalThis as any).document;
+    let capturedCanvasSize = { w: 0, h: 0 };
+    (globalThis as any).document = {
+      createElement: (tag: string) => {
+        assert.equal(tag, 'canvas');
+        const canvasObj: any = {
+          width: 0,
+          height: 0,
+          getContext: () => ({
+            drawImage: (_v: any, _x: number, _y: number, w: number, h: number) => {
+              capturedCanvasSize = { w, h };
+            },
+          }),
+          toDataURL: (mime: string) => {
+            assert.equal(mime, 'image/jpeg');
+            return syntheticJpegDataUrl;
+          },
+        };
+        return canvasObj;
+      },
+    };
+    let camFrameDataUrl = '';
+    try {
+      const cap = extractOptimizedFrameFromVideo({ videoWidth: 3840, videoHeight: 2160 } as HTMLVideoElement);
+      assert.equal(cap.ok, true);
+      if (cap.ok) {
+        assert.equal(cap.photo.width, 1600);
+        assert.equal(cap.photo.height, 900);
+        assert.equal(capturedCanvasSize.w, 1600);
+        assert.equal(capturedCanvasSize.h, 900);
+        assert.equal(cap.photo.mimeType, 'image/jpeg');
+        assert.ok(cap.photo.fileName.startsWith('bag-camera-') && cap.photo.fileName.endsWith('.jpg'));
+        assert.ok(cap.photo.byteSize >= 128);
+        camFrameDataUrl = cap.photo.dataUrl;
+      }
+    } finally {
+      if (prevDocument === undefined) {
+        delete (globalThis as any).document;
+      } else {
+        (globalThis as any).document = prevDocument;
+      }
+    }
+
+    const camAiSrv = await startTestServer(path.join(tmpDir, 'cam-ai-test.db'), async ({ bagColor }) => ({
+      modelUsed: 'gemini-2.5-flash',
+      provider: 'test_adapter',
+      rawItems: [
+        {
+          nameEn: 'Clean Vegetable Peels',
+          nameHi: 'सब्जियों के छिलके',
+          materialType: 'organic',
+          confidencePct: 93,
+          estimatedSharePct: 100,
+        },
+      ],
+      advisoryNote: `Verified live camera frame for ${bagColor} bag`,
+    }));
+    try {
+      const camLogin = await apiJson(camAiSrv.baseUrl, '/api/auth/login', {
+        method: 'POST',
+        body: { username: 'user', password: 'password' },
+      });
+      const camAiRes = await apiJson(camAiSrv.baseUrl, '/api/ai/analyze-bag', {
+        method: 'POST',
+        token: camLogin.body.token,
+        body: {
+          imageData: camFrameDataUrl,
+          mimeType: 'image/jpeg',
+          bagColor: 'green',
+          measuredWeightKg: 2.5,
+        },
+      });
+      assert.equal(camAiRes.status, 200);
+      assert.equal(camAiRes.body.analysis.purityPct, 100);
+      assert.equal(camAiRes.body.analysis.bagColor, 'green');
+    } finally {
+      await camAiSrv.close();
+    }
+
+    console.log('✅ Test 15 Passed: Live camera frame capture, JPEG scaling, media error mapping & AI integration verified');
+
     // 3. Logout on Device A does NOT log out Device B!
     await apiJson(srv.baseUrl, '/api/auth/logout', { method: 'POST', token: devAToken });
     const devAAfterLogout = await apiJson(srv.baseUrl, '/api/auth/me', { token: devAToken });
@@ -1531,7 +1634,7 @@ async function runAllTests() {
     assert.equal(devBAfterALogout.status, 200);
 
     console.log('✅ Test 9 Passed: Complaints lifecycle, DB ledger immutability triggers, and per-device logout verified\n');
-    console.log('🎉 ALL 14 MANDATORY MULTI-DEVICE, SECURITY, RECYCLING, LEADERBOARD, MACHINE TAMPER, AI PURITY & FIREBASE TESTS PASSED!');
+    console.log('🎉 ALL 15 MANDATORY MULTI-DEVICE, SECURITY, RECYCLING, LEADERBOARD, MACHINE TAMPER, AI PURITY, FIREBASE & CAMERA TESTS PASSED!');
   } finally {
     await srv.close();
     fs.rmSync(tmpDir, { recursive: true, force: true });
