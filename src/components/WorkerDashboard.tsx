@@ -46,6 +46,7 @@ import { WORKER_WEEKLY_STATS } from '../data/mockData';
 import { TRANSLATIONS } from '../i18n';
 import { authService } from '../services/auth';
 import { store } from '../services/store';
+import { uploadEcoLoopImage } from '../lib/firebaseStorageUpload';
 import { maskAddress, maskEmail, maskPhone } from '../utils/privacy';
 import type {
   Complaint,
@@ -209,8 +210,16 @@ export const WorkerDashboard: React.FC<WorkerDashboardProps> = ({
     const file = e.target.files?.[0];
     if (file) {
       const reader = new FileReader();
-      reader.onloadend = () => {
-        setProofPhotoData(reader.result as string);
+      reader.onloadend = async () => {
+        const inlineUrl = reader.result as string;
+        setProofPhotoData(inlineUrl);
+        const uploadedUrl = await uploadEcoLoopImage({
+          file,
+          dataUrl: inlineUrl,
+          folder: 'proofs',
+          ownerId: workerId,
+        });
+        setProofPhotoData(uploadedUrl);
       };
       reader.readAsDataURL(file);
     }
@@ -1437,7 +1446,17 @@ export const WorkerDashboard: React.FC<WorkerDashboardProps> = ({
                         const f = e.target.files?.[0];
                         if (f) {
                           const r = new FileReader();
-                          r.onloadend = () => setVerifyPhoto(r.result as string);
+                          r.onloadend = async () => {
+                            const inlineUrl = r.result as string;
+                            setVerifyPhoto(inlineUrl);
+                            const uploadedUrl = await uploadEcoLoopImage({
+                              file: f,
+                              dataUrl: inlineUrl,
+                              folder: 'proofs',
+                              ownerId: verifyingBag?.residentId || workerId,
+                            });
+                            setVerifyPhoto(uploadedUrl);
+                          };
                           r.readAsDataURL(f);
                         }
                       }}

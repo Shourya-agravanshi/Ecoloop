@@ -11,6 +11,7 @@ import {
 } from './aiVision.js';
 import { backendDb as defaultDb, BackendDatabase } from './db.js';
 import { eventHub } from './events.js';
+import { isFirebaseAdminConfigured, verifyFirebaseIdToken } from './firebaseAdmin.js';
 
 interface AuthenticatedRequest extends Request {
   user?: AuthUser;
@@ -30,7 +31,8 @@ export function createApp(
   app.use(express.urlencoded({ extended: true, limit: '15mb' }));
 
   // Prevent stale API caching across proxies, CDNs, desktop & mobile browsers
-  app.use('/api', (req, res, next) => {
+  // AND synchronize Cloud Firestore state on serverless cold starts / flush writes before response
+  app.use('/api', async (req, res, next) => {
     res.header('Access-Control-Allow-Origin', req.headers.origin || '*');
     res.header('Access-Control-Allow-Methods', 'GET, POST, PATCH, PUT, DELETE, OPTIONS');
     res.header(
@@ -44,6 +46,23 @@ export function createApp(
     if (req.method === 'OPTIONS') {
       return res.sendStatus(200);
     }
+
+    if (db.hasRemoteFirestore()) {
+      try {
+        await db.syncFromRemoteIfNeeded();
+      } catch (err) {
+        console.warn('[EcoLoop API] Remote Firestore sync warning:', err);
+      }
+      const origJson = res.json.bind(res);
+      res.json = ((body: unknown) => {
+        void db
+          .flushRemote()
+          .then(() => origJson(body))
+          .catch(() => origJson(body));
+        return res;
+      }) as Response['json'];
+    }
+
     next();
   });
 
@@ -58,19 +77,38 @@ export function createApp(
     return '';
   }
 
-  function requireAuth(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+  async function requireAuth(req: AuthenticatedRequest, res: Response, next: NextFunction) {
     const token = extractToken(req);
     const validated = db.validateSession(token);
-    if (!validated) {
-      return res.status(401).json({
-        success: false,
-        code: 'UNAUTHORIZED',
-        error: 'Authentication required. Your session is missing or expired.',
-      });
+    if (validated) {
+      req.user = validated.user;
+      req.sessionToken = validated.token;
+      return next();
     }
-    req.user = validated.user;
-    req.sessionToken = validated.token;
-    next();
+
+    // Verify Firebase Authentication ID token when issued via Firebase Auth
+    if (token && token.includes('.')) {
+      const decoded = await verifyFirebaseIdToken(token);
+      if (decoded) {
+        const fbUser = db.resolveAuthUserFromFirebase({
+          uid: decoded.uid,
+          email: decoded.email,
+          role: typeof decoded.role === 'string' ? decoded.role : undefined,
+          ecoUserId: typeof decoded.ecoUserId === 'string' ? decoded.ecoUserId : undefined,
+        });
+        if (fbUser) {
+          req.user = { ...fbUser, token };
+          req.sessionToken = token;
+          return next();
+        }
+      }
+    }
+
+    return res.status(401).json({
+      success: false,
+      code: 'UNAUTHORIZED',
+      error: 'Authentication required. Your session is missing or expired.',
+    });
   }
 
   const recentApiFailuresBySource = new Map<string, number[]>();
@@ -142,7 +180,62 @@ export function createApp(
   app.get('/api/auth/rate-limit', (req: Request, res: Response) => {
     const ip = req.ip || req.socket.remoteAddress || 'client';
     const rate = db.getRateLimitStatus(`ip:${ip}`);
-    res.json({ success: true, ...rate });
+    res.json({
+      success: true,
+      firebaseAuthEnabled: isFirebaseAdminConfigured(),
+      ...rate,
+    });
+  });
+
+  app.post('/api/auth/resolve-identifier', (req: Request, res: Response) => {
+    const identifier = String(req.body?.identifier || '').trim();
+    if (!identifier) {
+      return res.status(400).json({ success: false, error: 'Identifier required.' });
+    }
+    const found = db.resolveLoginEmail(identifier);
+    if (!found) {
+      return res.status(404).json({ success: false, error: 'Account identifier not found.' });
+    }
+    res.json({
+      success: true,
+      email: found.email,
+      role: found.role,
+    });
+  });
+
+  app.post('/api/auth/firebase-session', async (req: Request, res: Response) => {
+    const idToken = String(req.body?.idToken || '').trim();
+    const expectedRole = req.body?.expectedRole as UserRole | undefined;
+    if (!idToken) {
+      return res.status(400).json({ success: false, error: 'Firebase idToken is required.' });
+    }
+    const decoded = await verifyFirebaseIdToken(idToken);
+    if (!decoded) {
+      return res.status(401).json({ success: false, error: 'Invalid or expired Firebase token.' });
+    }
+    const fbUser = db.resolveAuthUserFromFirebase({
+      uid: decoded.uid,
+      email: decoded.email,
+      role: typeof decoded.role === 'string' ? decoded.role : undefined,
+      ecoUserId: typeof decoded.ecoUserId === 'string' ? decoded.ecoUserId : undefined,
+    });
+    if (!fbUser) {
+      return res.status(403).json({
+        success: false,
+        error: 'No active EcoLoop account is linked to this Firebase user.',
+      });
+    }
+    if (expectedRole && fbUser.role !== expectedRole) {
+      return res.status(403).json({
+        success: false,
+        error: `Access Denied: Account '${fbUser.username}' is registered as a ${fbUser.role}, not ${expectedRole}.`,
+      });
+    }
+    res.json({
+      success: true,
+      user: { ...fbUser, token: idToken },
+      token: idToken,
+    });
   });
 
   app.post('/api/auth/login', (req: Request, res: Response) => {
@@ -913,6 +1006,8 @@ export function createApp(
         isWeightVerifiedByScale: Boolean(req.body?.isWeightVerifiedByScale),
         verificationNotes:
           typeof req.body?.verificationNotes === 'string' ? req.body.verificationNotes : undefined,
+        verificationPhoto:
+          typeof req.body?.verificationPhoto === 'string' ? req.body.verificationPhoto : undefined,
       });
 
       if (!result.success) {

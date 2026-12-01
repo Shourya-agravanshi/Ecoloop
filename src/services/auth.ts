@@ -1,3 +1,12 @@
+import {
+  onIdTokenChanged,
+  signInWithEmailAndPassword,
+  signOut,
+} from 'firebase/auth';
+import {
+  getFirebaseClientAuth,
+  isFirebaseClientConfigured,
+} from '../lib/firebaseClient';
 import type { AuthUser, UserRole } from '../types';
 
 const AUTH_SESSION_KEY = 'ecoloop_session_tokens';
@@ -55,6 +64,24 @@ class AuthService {
         this.refreshToken = parsed.refreshToken || null;
         this.expiresAt = parsed.expiresAt || null;
         this.currentUser = { ...parsed.user, token: parsed.token };
+      }
+      if (typeof window !== 'undefined' && isFirebaseClientConfigured()) {
+        const fbAuth = getFirebaseClientAuth();
+        if (fbAuth) {
+          onIdTokenChanged(fbAuth, async (fbUser) => {
+            if (fbUser && this.token && !this.token.startsWith('ecoloop_')) {
+              try {
+                const freshIdToken = await fbUser.getIdToken();
+                this.token = freshIdToken;
+                if (this.currentUser) {
+                  this.currentUser = { ...this.currentUser, token: freshIdToken };
+                }
+              } catch {
+                // Keep existing token until explicit re-auth
+              }
+            }
+          });
+        }
       }
     } catch {
       this.clearStoredTokens();
@@ -252,6 +279,29 @@ class AuthService {
   }
 
   public async refreshAccessToken(): Promise<boolean> {
+    if (isFirebaseClientConfigured()) {
+      const fbAuth = getFirebaseClientAuth();
+      if (fbAuth?.currentUser) {
+        try {
+          const freshToken = await fbAuth.currentUser.getIdToken(true);
+          this.token = freshToken;
+          if (this.currentUser) {
+            this.currentUser = { ...this.currentUser, token: freshToken };
+            this.persistTokens({
+              token: freshToken,
+              refreshToken: this.refreshToken || '',
+              expiresAt: this.expiresAt || '',
+              user: this.currentUser,
+            });
+            this.notify();
+          }
+          return true;
+        } catch {
+          // Fall through to backend refresh endpoint
+        }
+      }
+    }
+
     if (!this.refreshToken) return false;
     try {
       const res = await fetch('/api/auth/refresh', {
@@ -301,6 +351,76 @@ class AuthService {
     }
 
     try {
+      // If Firebase Client Auth is configured, authenticate via Firebase Auth first
+      // while preserving EcoLoop's short-username sign-in experience
+      if (isFirebaseClientConfigured()) {
+        const fbAuth = getFirebaseClientAuth();
+        if (fbAuth) {
+          try {
+            let resolvedEmail = usernameInput.trim();
+            if (!resolvedEmail.includes('@')) {
+              const resolveRes = await fetch('/api/auth/resolve-identifier', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ identifier: resolvedEmail }),
+              });
+              const resolvedData = await resolveRes.json().catch(() => null);
+              if (resolveRes.ok && resolvedData?.email) {
+                resolvedEmail = resolvedData.email;
+              }
+            }
+
+            if (resolvedEmail.includes('@')) {
+              const cred = await signInWithEmailAndPassword(
+                fbAuth,
+                resolvedEmail,
+                passwordInput.trim()
+              );
+              const idToken = await cred.user.getIdToken();
+              const verifyRes = await fetch('/api/auth/firebase-session', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ idToken, expectedRole }),
+              });
+              const verifyData = await verifyRes.json().catch(() => null);
+              if (verifyRes.ok && verifyData?.success && verifyData.user) {
+                this.clearRateLimit();
+                this.token = idToken;
+                this.refreshToken = cred.user.refreshToken || '';
+                this.expiresAt = new Date(Date.now() + 55 * 60 * 1000).toISOString();
+                this.currentUser = { ...verifyData.user, token: idToken };
+                this.persistTokens({
+                  token: idToken,
+                  refreshToken: this.refreshToken,
+                  expiresAt: this.expiresAt,
+                  user: this.currentUser,
+                });
+                this.notify();
+                return {
+                  success: true,
+                  user: this.currentUser,
+                  token: idToken,
+                };
+              }
+              await signOut(fbAuth).catch(() => {});
+              if (verifyRes.status === 403 && verifyData?.error) {
+                const localLimit = this.recordFailedAttempt();
+                return {
+                  success: false,
+                  isLocked: localLimit.isLocked,
+                  attemptsLeft: localLimit.attemptsLeft,
+                  remainingSeconds: localLimit.remainingSeconds,
+                  error: verifyData.error,
+                };
+              }
+            }
+          } catch {
+            // If account isn't migrated into Firebase Auth yet or credentials mismatch,
+            // fall through to standard server /api/auth/login rate-limited verification
+          }
+        }
+      }
+
       const res = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -375,7 +495,14 @@ class AuthService {
     this.clearStoredTokens();
     this.notify();
 
-    if (tok) {
+    if (isFirebaseClientConfigured()) {
+      const fbAuth = getFirebaseClientAuth();
+      if (fbAuth?.currentUser) {
+        await signOut(fbAuth).catch(() => {});
+      }
+    }
+
+    if (tok && tok.startsWith('ecoloop_')) {
       try {
         await fetch('/api/auth/logout', {
           method: 'POST',

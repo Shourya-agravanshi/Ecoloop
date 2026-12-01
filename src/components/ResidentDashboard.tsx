@@ -54,6 +54,7 @@ import {
 import { TRANSLATIONS } from '../i18n';
 import { authService } from '../services/auth';
 import { store } from '../services/store';
+import { uploadEcoLoopImage } from '../lib/firebaseStorageUpload';
 import { InfoPopover } from './common/InteractiveUI';
 import {
   getPurityQualityFactor,
@@ -365,8 +366,16 @@ export const ResidentDashboard: React.FC<ResidentDashboardProps> = ({
     const file = e.target.files?.[0];
     if (file) {
       const reader = new FileReader();
-      reader.onloadend = () => {
-        setComplaintPhoto(reader.result as string);
+      reader.onloadend = async () => {
+        const inlineUrl = reader.result as string;
+        setComplaintPhoto(inlineUrl);
+        const uploadedUrl = await uploadEcoLoopImage({
+          file,
+          dataUrl: inlineUrl,
+          folder: 'complaints',
+          ownerId: profile.id,
+        });
+        setComplaintPhoto(uploadedUrl);
       };
       reader.readAsDataURL(file);
     }

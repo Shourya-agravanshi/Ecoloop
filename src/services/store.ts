@@ -1,3 +1,8 @@
+import { doc, onSnapshot } from 'firebase/firestore';
+import {
+  getFirebaseClientAuth,
+  getFirestoreClient,
+} from '../lib/firebaseClient';
 import type {
   AiBagAnalysisResult,
   AppNotification,
@@ -84,6 +89,8 @@ class AppStore {
   private revision = 0;
   private lastSyncAt: string | null = null;
   private sseConnected = false;
+  private firestoreUnsub: (() => void) | null = null;
+  private firestoreConnected = false;
   private eventSource: EventSource | null = null;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private reconnectDelayMs = 1000;
@@ -191,6 +198,7 @@ class AppStore {
     if (typeof window === 'undefined' || !authService.getToken()) return;
     this.syncWithBackend(true);
     this.connectSse();
+    this.connectFirestoreRealtime();
 
     if (!this.pollTimer) {
       // Reliable fallback polling: checks revision every 4s if SSE disconnected, or every 15s when SSE active
@@ -212,6 +220,11 @@ class AppStore {
       this.eventSource = null;
     }
     this.sseConnected = false;
+    if (this.firestoreUnsub) {
+      this.firestoreUnsub();
+      this.firestoreUnsub = null;
+    }
+    this.firestoreConnected = false;
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
@@ -221,6 +234,33 @@ class AppStore {
       this.pollTimer = null;
     }
     this.notify();
+  }
+
+  private connectFirestoreRealtime(): void {
+    if (this.firestoreUnsub || typeof window === 'undefined') return;
+    const firestore = getFirestoreClient();
+    const fbAuth = getFirebaseClientAuth();
+    if (!firestore || !fbAuth?.currentUser) return;
+
+    try {
+      const metaRef = doc(firestore, 'config', 'system_meta');
+      this.firestoreUnsub = onSnapshot(
+        metaRef,
+        (snap) => {
+          this.firestoreConnected = true;
+          const remoteRev = Number(snap.data()?.revision || 0);
+          if (remoteRev > this.revision) {
+            void this.syncWithBackend(true);
+          }
+          this.notify();
+        },
+        () => {
+          this.firestoreConnected = false;
+        }
+      );
+    } catch {
+      this.firestoreConnected = false;
+    }
   }
 
   private connectSse(): void {
@@ -422,7 +462,11 @@ class AppStore {
       revision: this.revision,
       connected: isOnline && Boolean(this.lastSyncAt),
       lastSyncAt: this.lastSyncAt,
-      mode: !isOnline ? 'offline' : this.sseConnected ? 'realtime' : 'polling',
+      mode: !isOnline
+        ? 'offline'
+        : this.sseConnected || this.firestoreConnected
+        ? 'realtime'
+        : 'polling',
     };
   }
 
@@ -1068,6 +1112,7 @@ class AppStore {
     aiModelUsed?: string;
     isWeightVerifiedByScale?: boolean;
     verificationNotes?: string;
+    verificationPhoto?: string;
   }): Promise<{ success: boolean; bag?: RecyclingBagRecord; deduplicated?: boolean; error?: string }> {
     const key = params.idempotencyKey || generateIdempotencyKey('bag');
     const res = await this.apiRequest<{

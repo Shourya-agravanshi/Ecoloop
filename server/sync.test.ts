@@ -7,6 +7,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { createApp } from './app';
 import { BackendDatabase } from './db';
+import { FirestoreRepository, type FirestoreLike } from './firestoreRepository';
 import {
   buildPointsTransactionsFromBags,
   computeLeaderboardForPeriod,
@@ -16,13 +17,14 @@ import type { RecyclingBagRecord, ResidentProfile } from '../src/types';
 
 async function startTestServer(
   dbPath: string,
-  visionAnalyzer?: Parameters<typeof createApp>[1] extends infer T ? T extends { visionAnalyzer?: infer V } ? V : never : never
+  visionAnalyzer?: Parameters<typeof createApp>[1] extends infer T ? T extends { visionAnalyzer?: infer V } ? V : never : never,
+  firestoreRepo?: FirestoreRepository
 ): Promise<{
   baseUrl: string;
   db: BackendDatabase;
   close: () => Promise<void>;
 }> {
-  const db = new BackendDatabase(dbPath);
+  const db = new BackendDatabase(dbPath, firestoreRepo);
   const app = createApp(db, visionAnalyzer ? { visionAnalyzer } : undefined);
   const server = http.createServer(app);
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -1353,6 +1355,174 @@ async function runAllTests() {
 
     console.log('✅ Test 13 Passed: All 13 AI Bag Purity Vision, Confidence vs Purity, Payout Band & Verification Scenarios Verified');
 
+    // =====================================================================
+    // TEST 14: Cloud Firestore Persistent CRUD, Multi-Instance Hydration,
+    //          Batch Diffing, Security Logs & Auth Identifier Resolution
+    // =====================================================================
+    const sharedCollections = new Map<string, Map<string, Record<string, any>>>();
+    const getColMap = (col: string) => {
+      if (!sharedCollections.has(col)) sharedCollections.set(col, new Map());
+      return sharedCollections.get(col)!;
+    };
+    const sharedMockFirestore: FirestoreLike = {
+      collection(colName: string) {
+        return {
+          doc(id: string) {
+            return {
+              async get() {
+                const map = getColMap(colName);
+                const val = map.get(id);
+                return {
+                  exists: val !== undefined,
+                  id,
+                  data: () => (val ? structuredClone(val) : undefined),
+                };
+              },
+              async set(data: Record<string, any>) {
+                getColMap(colName).set(id, structuredClone(data));
+              },
+              async delete() {
+                getColMap(colName).delete(id);
+              },
+            };
+          },
+          async get() {
+            const map = getColMap(colName);
+            return {
+              docs: Array.from(map.entries()).map(([id, data]) => ({
+                id,
+                data: () => structuredClone(data),
+              })),
+            };
+          },
+        };
+      },
+      batch() {
+        const ops: Array<() => void> = [];
+        return {
+          set(docRef: any, data: Record<string, any>) {
+            ops.push(() => {
+              void docRef.set(data);
+            });
+          },
+          delete(docRef: any) {
+            ops.push(() => {
+              void docRef.delete();
+            });
+          },
+          async commit() {
+            for (const op of ops) op();
+          },
+        };
+      },
+      async runTransaction(fn) {
+        const tx = {
+          async get(docRef: any) {
+            return docRef.get();
+          },
+          set(docRef: any, data: Record<string, any>) {
+            void docRef.set(data);
+          },
+        };
+        return fn(tx);
+      },
+    };
+
+    const fbRepoA = new FirestoreRepository(sharedMockFirestore);
+    const fbSrvA = await startTestServer(path.join(tmpDir, 'fb-instance-a.db'), undefined, fbRepoA);
+    try {
+      // Login on Instance A triggers initial Cloud Firestore seeding & collection persistence
+      const fbLoginA = await apiJson(fbSrvA.baseUrl, '/api/auth/login', {
+        method: 'POST',
+        body: { username: 'user', password: 'password' },
+      });
+      assert.equal(fbLoginA.status, 200);
+      const fbUserToken = fbLoginA.body.token;
+
+      const fbAdminA = await apiJson(fbSrvA.baseUrl, '/api/auth/login', {
+        method: 'POST',
+        body: { username: 'admin', password: 'password' },
+      });
+      const fbAdminToken = fbAdminA.body.token;
+
+      // Verify identifier resolution for short-username Firebase Auth flow
+      const idLookup = await apiJson(fbSrvA.baseUrl, '/api/auth/resolve-identifier', {
+        method: 'POST',
+        body: { identifier: 'user' },
+      });
+      assert.equal(idLookup.status, 200);
+      assert.equal(idLookup.body.role, 'resident');
+      assert.ok(String(idLookup.body.email).includes('@'));
+
+      // Verify Firestore normalized collections were populated
+      assert.ok((await sharedMockFirestore.collection('config').doc('system_meta').get()).exists);
+      assert.ok((await sharedMockFirestore.collection('residents').doc('RES-1042').get()).exists);
+      assert.ok((await sharedMockFirestore.collection('kiosks').doc('K-BLR-01').get()).exists);
+
+      // Mutate state across financial, recycling, and security collections on Instance A
+      const beforeResA = await apiJson(fbSrvA.baseUrl, '/api/residents/RES-1042', { token: fbUserToken });
+      const initBalA = beforeResA.body.resident.walletBalance;
+
+      const payoutFs = await apiJson(fbSrvA.baseUrl, '/api/payouts/withdraw', {
+        method: 'POST',
+        token: fbUserToken,
+        headers: { 'Idempotency-Key': 'fb-payout-test-1' },
+        body: { residentId: 'RES-1042', amount: 150, upiId: 'priya@okicici' },
+      });
+      assert.equal(payoutFs.status, 201);
+
+      const bagFs = await apiJson(fbSrvA.baseUrl, '/api/bags', {
+        method: 'POST',
+        token: fbUserToken,
+        body: {
+          residentId: 'RES-1042',
+          bagColor: 'blue',
+          wasteCategory: 'plastic',
+          submittedWeightKg: 3.0,
+          kioskName: 'Indiranagar Test Kiosk',
+          verificationPhoto: 'https://firebasestorage.googleapis.com/v0/b/ecoloop/o/test.jpg',
+        },
+      });
+      assert.equal(bagFs.status, 201);
+
+      const secSimFs = await apiJson(fbSrvA.baseUrl, '/api/security/simulate', {
+        method: 'POST',
+        token: fbAdminToken,
+        body: { machineId: 'K-BLR-01', threatType: 'abnormal_vibration' },
+      });
+      assert.equal(secSimFs.status, 201);
+
+      // Simulate cold start on a completely separate serverless Instance B backed by same Firestore!
+      const fbRepoB = new FirestoreRepository(sharedMockFirestore);
+      const fbSrvB = await startTestServer(path.join(tmpDir, 'fb-instance-b.db'), undefined, fbRepoB);
+      try {
+        const bootOnB = await apiJson(fbSrvB.baseUrl, '/api/bootstrap', { token: fbAdminToken });
+        assert.equal(bootOnB.status, 200);
+        const resOnB = bootOnB.body.data.residents.find((r: any) => r.id === 'RES-1042');
+        assert.equal(Number(resOnB.walletBalance.toFixed(2)), Number((initBalA - 150).toFixed(2)));
+        assert.ok(
+          bootOnB.body.data.payouts.some((p: any) => p.id === payoutFs.body.payout.id)
+        );
+        const syncedBagB = bootOnB.body.data.recyclingBags.find(
+          (b: any) => b.id === bagFs.body.bag.id
+        );
+        assert.ok(syncedBagB);
+        assert.equal(
+          syncedBagB.verificationPhoto,
+          'https://firebasestorage.googleapis.com/v0/b/ecoloop/o/test.jpg'
+        );
+        assert.ok(
+          bootOnB.body.data.securityAlerts.some((a: any) => a.id === secSimFs.body.alert.id)
+        );
+      } finally {
+        await fbSrvB.close();
+      }
+    } finally {
+      await fbSrvA.close();
+    }
+
+    console.log('✅ Test 14 Passed: Cloud Firestore CRUD, multi-instance hydration, Storage photo URLs & auth lookup verified');
+
     // 3. Logout on Device A does NOT log out Device B!
     await apiJson(srv.baseUrl, '/api/auth/logout', { method: 'POST', token: devAToken });
     const devAAfterLogout = await apiJson(srv.baseUrl, '/api/auth/me', { token: devAToken });
@@ -1361,7 +1531,7 @@ async function runAllTests() {
     assert.equal(devBAfterALogout.status, 200);
 
     console.log('✅ Test 9 Passed: Complaints lifecycle, DB ledger immutability triggers, and per-device logout verified\n');
-    console.log('🎉 ALL 13 MANDATORY MULTI-DEVICE, SECURITY, RECYCLING, LEADERBOARD, MACHINE TAMPER & AI PURITY TESTS PASSED!');
+    console.log('🎉 ALL 14 MANDATORY MULTI-DEVICE, SECURITY, RECYCLING, LEADERBOARD, MACHINE TAMPER, AI PURITY & FIREBASE TESTS PASSED!');
   } finally {
     await srv.close();
     fs.rmSync(tmpDir, { recursive: true, force: true });

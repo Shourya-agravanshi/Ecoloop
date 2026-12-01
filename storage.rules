@@ -1,0 +1,43 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidEcoLoopImage() {
+      return request.resource.size > 0
+        && request.resource.size <= 8 * 1024 * 1024
+        && request.resource.contentType.matches('image/(jpeg|jpg|png)');
+    }
+
+    // AI Bag inspection uploads (scoped by uploader uid or resident ecoUserId)
+    match /bags/{ownerId}/{allPaths=**} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn()
+        && (request.auth.uid == ownerId || request.auth.token.ecoUserId == ownerId || request.auth.token.role in ['worker', 'admin'])
+        && isValidEcoLoopImage();
+    }
+
+    // Resident complaint attachments
+    match /complaints/{ownerId}/{allPaths=**} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn()
+        && (request.auth.uid == ownerId || request.auth.token.ecoUserId == ownerId || request.auth.token.role == 'admin')
+        && isValidEcoLoopImage();
+    }
+
+    // Worker / Admin verification proof photos
+    match /proofs/{allPaths=**} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn()
+        && request.auth.token.role in ['worker', 'admin']
+        && isValidEcoLoopImage();
+    }
+
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

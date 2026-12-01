@@ -56,6 +56,13 @@ import {
 } from '../src/utils/recyclingPerformance.js';
 import { eventHub } from './events.js';
 import {
+  getAdminFirestore,
+  isFirebaseAdminConfigured,
+  provisionFirebaseAuthUser,
+} from './firebaseAdmin.js';
+import { FirestoreRepository } from './firestoreRepository.js';
+import {
+  buildSeedState,
   createStorageDriver,
   hashPassword,
   verifyPassword,
@@ -105,27 +112,172 @@ const VPA_REGEX = /^[a-zA-Z0-9.\-_]{2,64}@[a-zA-Z]{2,32}$/;
 
 export class BackendDatabase {
   private driver: StorageDriver;
+  private firestoreRepo: FirestoreRepository | null = null;
+  private remoteSyncQueue: Promise<void> = Promise.resolve();
+  private remoteHydratedOnce = false;
+  private remoteInitInFlight: Promise<void> | null = null;
   public readonly dbFilePath: string;
   public readonly storageMode: string;
 
-  constructor(customPath?: string) {
+  constructor(customPath?: string, customFirestoreRepo?: FirestoreRepository) {
     this.driver = createStorageDriver(customPath);
     this.dbFilePath = this.driver.location;
-    this.storageMode = this.driver.mode;
+    if (customFirestoreRepo) {
+      this.firestoreRepo = customFirestoreRepo;
+    } else if (!customPath && isFirebaseAdminConfigured()) {
+      const afs = getAdminFirestore();
+      if (afs) this.firestoreRepo = new FirestoreRepository(afs);
+    }
+    this.storageMode = this.firestoreRepo ? `firestore+${this.driver.mode}` : this.driver.mode;
   }
 
   public close(): void {
     this.driver.close();
   }
 
+  public hasRemoteFirestore(): boolean {
+    return this.firestoreRepo !== null;
+  }
+
+  public async flushRemote(): Promise<void> {
+    await this.remoteSyncQueue;
+  }
+
+  private enqueueRemoteSync(task: () => Promise<void>): void {
+    this.remoteSyncQueue = this.remoteSyncQueue
+      .then(task)
+      .catch((err) => {
+        console.error('[EcoLoop Firestore] Remote sync error:', err);
+      });
+  }
+
+  public async syncFromRemoteIfNeeded(): Promise<void> {
+    if (!this.firestoreRepo) return;
+    if (this.remoteInitInFlight) {
+      await this.remoteInitInFlight;
+      return;
+    }
+
+    this.remoteInitInFlight = (async () => {
+      try {
+        await this.remoteSyncQueue;
+        const repo = this.firestoreRepo!;
+        await repo.ensureSeeded(() => buildSeedState(true));
+        const remoteRev = await repo.getRemoteRevision();
+        const localRev = this.getRevision();
+
+        if (!this.remoteHydratedOnce || (remoteRev !== null && remoteRev > localRev)) {
+          const remoteState = await repo.loadFullState();
+          if (remoteState) {
+            this.driver.replaceState(remoteState);
+          }
+          this.remoteHydratedOnce = true;
+        }
+      } finally {
+        this.remoteInitInFlight = null;
+      }
+    })();
+
+    await this.remoteInitInFlight;
+  }
+
   private runTransaction<T = any>(
     fn: (state: DatabaseState) => { result: any; mutate?: boolean; resetDemo?: boolean }
   ): T {
-    return this.driver.runTransaction<T>(fn);
+    let prevSnapshot: DatabaseState | null = null;
+    let nextSnapshot: DatabaseState | null = null;
+    let didMutate = false;
+    let didReset = false;
+
+    const result = this.driver.runTransaction<T>((state) => {
+      if (this.firestoreRepo) {
+        prevSnapshot = structuredClone(state);
+      }
+      const outcome = fn(state);
+      if (this.firestoreRepo && (outcome.mutate || outcome.resetDemo)) {
+        didMutate = Boolean(outcome.mutate);
+        didReset = Boolean(outcome.resetDemo);
+        if (!outcome.resetDemo) {
+          nextSnapshot = structuredClone(state);
+        }
+      }
+      return outcome;
+    });
+
+    if (this.firestoreRepo && (didMutate || didReset) && prevSnapshot) {
+      const capturedPrev = prevSnapshot;
+      const capturedNext = didReset
+        ? this.driver.runTransaction((s) => ({ result: structuredClone(s) }))
+        : nextSnapshot;
+      if (capturedNext) {
+        this.enqueueRemoteSync(() =>
+          this.firestoreRepo!.syncDiff(capturedPrev, capturedNext, didReset)
+        );
+      }
+    }
+
+    return result;
   }
 
   public getRevision(): number {
     return this.runTransaction((s) => ({ result: s.revision }));
+  }
+
+  public resolveLoginEmail(identifier: string): {
+    email: string;
+    username: string;
+    role: UserRole;
+    id: string;
+  } | null {
+    const clean = identifier.trim().toLowerCase();
+    const lookup = clean === 'resident' ? 'user' : clean;
+    return this.runTransaction((state) => {
+      const u = state.users.find(
+        (row) =>
+          row.username.toLowerCase() === lookup ||
+          row.id.toLowerCase() === lookup ||
+          (row.email && row.email.toLowerCase() === lookup)
+      );
+      if (!u) return { result: null };
+      return {
+        result: {
+          id: u.id,
+          username: u.username,
+          role: u.role,
+          email: u.email || `${u.username}@ecoloop.local`,
+        },
+      };
+    });
+  }
+
+  public resolveAuthUserFromFirebase(params: {
+    uid: string;
+    email?: string;
+    role?: string;
+    ecoUserId?: string;
+  }): AuthUser | null {
+    const emailLower = params.email?.trim().toLowerCase();
+    return this.runTransaction((state) => {
+      const found = state.users.find(
+        (u) =>
+          (params.ecoUserId && u.id === params.ecoUserId) ||
+          u.id === params.uid ||
+          (emailLower && u.email?.toLowerCase() === emailLower)
+      );
+      if (!found || found.status !== 'active') return { result: null };
+      const role = (params.role as UserRole) || found.role;
+      return {
+        result: {
+          id: found.id,
+          username: found.username,
+          role,
+          name: found.name,
+          email: found.email,
+          phone: found.phone,
+          meta: { authProvider: 'firebase', firebaseUid: params.uid },
+        },
+      };
+    });
   }
 
   // ==================== AUTHENTICATION & SESSIONS ====================
@@ -667,6 +819,16 @@ export class BackendDatabase {
       summary: `New resident enrolled: ${resident.name}`,
     });
 
+    if (this.firestoreRepo && resident.email) {
+      void provisionFirebaseAuthUser({
+        uid: resident.id,
+        email: resident.email,
+        displayName: resident.name,
+        role: 'resident',
+        ecoUserId: resident.id,
+      });
+    }
+
     return resident;
   }
 
@@ -787,6 +949,16 @@ export class BackendDatabase {
       recordId: worker.id,
       summary: `New field worker registered: ${worker.name}`,
     });
+
+    if (this.firestoreRepo && worker.email) {
+      void provisionFirebaseAuthUser({
+        uid: worker.id,
+        email: worker.email,
+        displayName: worker.name,
+        role: 'worker',
+        ecoUserId: worker.id,
+      });
+    }
 
     return worker;
   }
@@ -1584,6 +1756,7 @@ export class BackendDatabase {
     aiModelUsed?: string;
     isWeightVerifiedByScale?: boolean;
     verificationNotes?: string;
+    verificationPhoto?: string;
   }): { success: boolean; bag?: RecyclingBagRecord; deduplicated?: boolean; error?: string } {
     const weight = Number(Number(params.submittedWeightKg).toFixed(1));
     if (!Number.isFinite(weight) || weight <= 0 || weight > 100) {
@@ -1629,6 +1802,7 @@ export class BackendDatabase {
         aiModelUsed: params.aiModelUsed,
         isWeightVerifiedByScale: params.isWeightVerifiedByScale ?? false,
         verificationNotes: params.verificationNotes,
+        verificationPhoto: params.verificationPhoto,
       };
       state.recyclingBags.unshift(newBag);
 

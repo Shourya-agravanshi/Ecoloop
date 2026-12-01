@@ -20,6 +20,7 @@ import {
 import { TRANSLATIONS } from '../i18n';
 import { authService } from '../services/auth';
 import { store } from '../services/store';
+import { uploadEcoLoopImage } from '../lib/firebaseStorageUpload';
 import type {
   AiBagAnalysisResult,
   BagColor,
@@ -270,8 +271,15 @@ export const AiPurityDemo: React.FC<AiPurityDemoProps> = ({ language }) => {
     setSubmitError(null);
     try {
       const weightToSubmit = parsedMeasuredWeight ?? 1.0;
+      const targetResidentId = selectedResidentId || currentUser?.id || 'RES-1042';
+      const photoUrl = await uploadEcoLoopImage({
+        dataUrl: imageDataUrl,
+        folder: 'bags',
+        ownerId: targetResidentId,
+        fileName: uploadedFileName || 'bag-inspection.jpg',
+      });
       const res = await store.submitRecyclingBag({
-        residentId: selectedResidentId || currentUser?.id || 'RES-1042',
+        residentId: targetResidentId,
         bagColor: analysisResult.bagColor,
         wasteCategory: analysisResult.primaryWasteCategory,
         submittedWeightKg: weightToSubmit,
@@ -282,6 +290,7 @@ export const AiPurityDemo: React.FC<AiPurityDemoProps> = ({ language }) => {
         aiDetectedItems: analysisResult.detectedItems,
         aiModelUsed: analysisResult.modelUsed,
         isWeightVerifiedByScale: false,
+        verificationPhoto: photoUrl.startsWith('http') ? photoUrl : undefined,
         verificationNotes: `AI Pre-Check (${analysisResult.modelUsed}): Est. ${analysisResult.purityPct}% purity (${analysisResult.detectedItems.length} items detected). Awaiting physical worker weight & segregation verification.`,
       });
 

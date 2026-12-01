@@ -122,6 +122,7 @@ export interface StorageDriver {
   readonly mode: string;
   readonly location: string;
   runTransaction<T = any>(fn: (state: DatabaseState) => { result: any; mutate?: boolean; resetDemo?: boolean }): T;
+  replaceState(nextState: DatabaseState): void;
   close(): void;
 }
 
@@ -142,7 +143,7 @@ export function verifyPassword(plain: string, stored: string): boolean {
   }
 }
 
-function buildSeedState(useLegacyJson = true): DatabaseState {
+export function buildSeedState(useLegacyJson = true): DatabaseState {
   const now = new Date().toISOString();
   let legacy: any = null;
   if (useLegacyJson) {
@@ -627,6 +628,21 @@ class SqliteStorageDriver implements StorageDriver {
     }
   }
 
+  public replaceState(nextState: DatabaseState): void {
+    this.db.exec('BEGIN IMMEDIATE;');
+    try {
+      this.writeStateInternal(nextState, true);
+      this.db.exec('COMMIT;');
+    } catch (err) {
+      try {
+        this.db.exec('ROLLBACK;');
+      } catch {
+        // Ignore rollback failure
+      }
+      throw err;
+    }
+  }
+
   public close(): void {
     this.db.close();
   }
@@ -724,6 +740,11 @@ class JsonTransactionalDriver implements StorageDriver {
       this.persist(this.state);
     }
     return outcome.result;
+  }
+
+  public replaceState(nextState: DatabaseState): void {
+    this.state = structuredClone(nextState);
+    this.persist(this.state);
   }
 
   public close(): void {
