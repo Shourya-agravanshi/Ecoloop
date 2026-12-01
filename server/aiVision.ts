@@ -330,7 +330,17 @@ export const defaultGeminiVisionAnalyzer: VisionAnalyzerFn = async ({
   const rules = rewardConfig.classificationRules || DEFAULT_CLASSIFICATION_RULES;
 
   if (hasRealGeminiKey) {
-    const model = process.env.GEMINI_VISION_MODEL?.trim() || 'gemini-2.5-flash';
+    const configuredModel = process.env.GEMINI_VISION_MODEL?.trim();
+    const candidateModels = Array.from(
+      new Set(
+        [
+          configuredModel,
+          'gemini-2.5-flash',
+          'gemini-2.5-flash-lite',
+          'gemini-2.0-flash',
+        ].filter((m): m is string => Boolean(m))
+      )
+    );
     const ai = new GoogleGenAI({ apiKey });
 
     const prompt = [
@@ -350,68 +360,111 @@ export const defaultGeminiVisionAnalyzer: VisionAnalyzerFn = async ({
       `Only report waste items genuinely visible in this image. If the image shows no waste at all, return an empty rawItems list and explain in advisoryNote.`,
     ].join('\n');
 
-    const response = await ai.models.generateContent({
-      model,
-      contents: [
-        {
-          role: 'user',
-          parts: [
-            { inlineData: { mimeType, data: imageBase64 } },
-            { text: prompt },
-          ],
-        },
-      ],
-      config: {
-        temperature: 0.1,
-        responseMimeType: 'application/json',
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            rawItems: {
-              type: Type.ARRAY,
-              items: {
-                type: Type.OBJECT,
-                properties: {
-                  nameEn: { type: Type.STRING },
-                  nameHi: { type: Type.STRING },
-                  materialType: {
-                    type: Type.STRING,
-                    enum: ['organic', 'plastic', 'paper', 'cardboard', 'metal', 'glass', 'other'],
-                  },
-                  confidencePct: { type: Type.NUMBER },
-                  estimatedSharePct: { type: Type.NUMBER },
-                  segmentRegion: { type: Type.STRING },
-                  noteEn: { type: Type.STRING },
-                  noteHi: { type: Type.STRING },
-                },
-                required: ['nameEn', 'materialType', 'confidencePct', 'estimatedSharePct'],
-              },
+    let lastErr: any = null;
+    for (const model of candidateModels) {
+      try {
+        const response = await ai.models.generateContent({
+          model,
+          contents: [
+            {
+              role: 'user',
+              parts: [
+                { inlineData: { mimeType, data: imageBase64 } },
+                { text: prompt },
+              ],
             },
-            advisoryNote: { type: Type.STRING },
+          ],
+          config: {
+            temperature: 0.1,
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                rawItems: {
+                  type: Type.ARRAY,
+                  items: {
+                    type: Type.OBJECT,
+                    properties: {
+                      nameEn: { type: Type.STRING },
+                      nameHi: { type: Type.STRING },
+                      materialType: {
+                        type: Type.STRING,
+                        enum: ['organic', 'plastic', 'paper', 'cardboard', 'metal', 'glass', 'other'],
+                      },
+                      confidencePct: { type: Type.NUMBER },
+                      estimatedSharePct: { type: Type.NUMBER },
+                      segmentRegion: { type: Type.STRING },
+                      noteEn: { type: Type.STRING },
+                      noteHi: { type: Type.STRING },
+                    },
+                    required: ['nameEn', 'materialType', 'confidencePct', 'estimatedSharePct'],
+                  },
+                },
+                advisoryNote: { type: Type.STRING },
+              },
+              required: ['rawItems'],
+            },
           },
-          required: ['rawItems'],
-        },
-      },
-    });
+        });
 
-    const text = response.text || '';
-    let parsed: { rawItems?: RawVisionDetection[]; advisoryNote?: string } = {};
-    try {
-      parsed = JSON.parse(text);
-    } catch {
-      throw new AiServiceError(
-        502,
-        'AI_PARSE_ERROR',
-        'Vision model returned an unreadable response. Please retry scanning the photograph.'
-      );
+        const text = response.text || '';
+        let parsed: { rawItems?: RawVisionDetection[]; advisoryNote?: string } = {};
+        try {
+          parsed = JSON.parse(text);
+        } catch {
+          throw new AiServiceError(
+            502,
+            'AI_PARSE_ERROR',
+            'Vision model returned an unreadable response. Please retry scanning the photograph.'
+          );
+        }
+
+        return {
+          modelUsed: model,
+          provider: 'gemini',
+          rawItems: Array.isArray(parsed.rawItems) ? parsed.rawItems : [],
+          advisoryNote: parsed.advisoryNote,
+        };
+      } catch (err: any) {
+        if (err instanceof AiServiceError) {
+          throw err;
+        }
+        lastErr = err;
+        const status = Number(err?.status || err?.statusCode || 0);
+        const msg = String(err?.message || '');
+        const isRetryableModelErr =
+          status === 404 ||
+          status === 429 ||
+          status === 503 ||
+          /not found|quota|rate limit|resource_exhausted|overloaded|unavailable/i.test(msg);
+        if (isRetryableModelErr) {
+          continue;
+        }
+        if (status === 401 || status === 403 || /api key|permission_denied/i.test(msg)) {
+          throw new AiServiceError(
+            401,
+            'INVALID_GEMINI_KEY',
+            'Gemini API key was rejected or lacks access. Create a free API key at https://aistudio.google.com/apikey (no billing required) and save it as GEMINI_API_KEY.'
+          );
+        }
+        throw err;
+      }
     }
 
-    return {
-      modelUsed: model,
-      provider: 'gemini',
-      rawItems: Array.isArray(parsed.rawItems) ? parsed.rawItems : [],
-      advisoryNote: parsed.advisoryNote,
-    };
+    const lastStatus = Number(lastErr?.status || lastErr?.statusCode || 0);
+    const lastMsg = String(lastErr?.message || '');
+    if (lastStatus === 429 || /quota|rate limit|resource_exhausted/i.test(lastMsg)) {
+      throw new AiServiceError(
+        429,
+        'GEMINI_FREE_TIER_LIMIT',
+        'Gemini Free Tier request quota is temporarily full. Wait 30–60 seconds and click Retry Analysis (you are on the $0 Free Tier and will not be charged).'
+      );
+    }
+    throw new AiServiceError(
+      502,
+      'GEMINI_VISION_ERROR',
+      lastMsg || 'All Gemini vision models failed to analyze this photo. Please retry in a moment.'
+    );
   }
 
   if (ollamaModel) {
