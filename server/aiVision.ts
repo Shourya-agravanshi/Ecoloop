@@ -1,5 +1,7 @@
 import crypto from 'node:crypto';
 import { GoogleGenAI, Type } from '@google/genai';
+import { getApps, initializeApp, type FirebaseApp } from 'firebase/app';
+import { getAI, getGenerativeModel, GoogleAIBackend, Schema } from 'firebase/ai';
 import type {
   AiBagAnalysisResult,
   BagColor,
@@ -318,6 +320,52 @@ export class AiServiceError extends Error {
   }
 }
 
+function buildWasteInspectionPrompt(
+  bagColor: BagColor,
+  rules: RecyclingRewardConfig['classificationRules']
+): string {
+  return [
+    `You are an expert municipal solid-waste visual inspector for EcoLoop (India).`,
+    `Carefully inspect the uploaded photograph and identify every distinct visible waste item or object group inside it.`,
+    `Selected bag colour: ${bagColor.toUpperCase()} (${bagColor === 'green' ? 'Biodegradable Wet Waste' : 'Dry Recyclable Waste'}).`,
+    `Green Bag rules allow: ${rules.greenAllowed.join(', ')}.`,
+    `Blue Bag rules allow: ${rules.blueAllowed.join(', ')}.`,
+    `For each distinct waste object or material segment visible in the photograph, estimate:`,
+    `- nameEn (specific item name, e.g. "Clear PET Plastic Bottle", "Banana Peels", "Foil Snack Wrapper")`,
+    `- nameHi (Hindi translation of item name)`,
+    `- materialType: strictly one of "organic" | "plastic" | "paper" | "cardboard" | "metal" | "glass" | "other"`,
+    `- confidencePct: your visual recognition certainty from 1 to 99 (do NOT confuse with bag purity)`,
+    `- estimatedSharePct: estimated visual area/volume share of the bag occupied by this item (all shares should sum roughly to 100)`,
+    `- segmentRegion: where in the image it appears (e.g. "center", "top-left", "bottom-right")`,
+    `- noteEn / noteHi: short segregation note relative to ${bagColor} bag.`,
+    `Only report waste items genuinely visible in this image. If the image shows no waste at all, return an empty rawItems list and explain in advisoryNote.`,
+  ].join('\n');
+}
+
+function getFirebaseAiApp(): FirebaseApp | null {
+  const apiKey = (process.env.FIREBASE_WEB_API_KEY || process.env.VITE_FIREBASE_API_KEY)?.trim();
+  const projectId = (process.env.FIREBASE_PROJECT_ID || process.env.VITE_FIREBASE_PROJECT_ID)?.trim();
+  const appId = (process.env.FIREBASE_APP_ID || process.env.VITE_FIREBASE_APP_ID)?.trim();
+  if (!apiKey || !projectId || !appId) {
+    return null;
+  }
+
+  const existing = getApps().find((a) => a.name === 'ecoloop-ai-logic');
+  if (existing) return existing;
+
+  return initializeApp(
+    {
+      apiKey,
+      authDomain: (process.env.FIREBASE_AUTH_DOMAIN || process.env.VITE_FIREBASE_AUTH_DOMAIN)?.trim(),
+      projectId,
+      storageBucket: (process.env.FIREBASE_STORAGE_BUCKET || process.env.VITE_FIREBASE_STORAGE_BUCKET)?.trim(),
+      messagingSenderId: (process.env.FIREBASE_MESSAGING_SENDER_ID || process.env.VITE_FIREBASE_MESSAGING_SENDER_ID)?.trim(),
+      appId,
+    },
+    'ecoloop-ai-logic'
+  );
+}
+
 export const defaultGeminiVisionAnalyzer: VisionAnalyzerFn = async ({
   imageBase64,
   mimeType,
@@ -328,37 +376,21 @@ export const defaultGeminiVisionAnalyzer: VisionAnalyzerFn = async ({
   const hasRealGeminiKey = Boolean(apiKey && apiKey !== 'MY_GEMINI_API_KEY');
   const ollamaModel = process.env.OLLAMA_VISION_MODEL?.trim();
   const rules = rewardConfig.classificationRules || DEFAULT_CLASSIFICATION_RULES;
+  const configuredModel = process.env.GEMINI_VISION_MODEL?.trim();
+  const candidateModels = Array.from(
+    new Set(
+      [
+        configuredModel,
+        'gemini-3.5-flash-lite',
+        'gemini-2.5-flash',
+        'gemini-2.5-flash-lite',
+      ].filter((m): m is string => Boolean(m))
+    )
+  );
+  const prompt = buildWasteInspectionPrompt(bagColor, rules);
 
   if (hasRealGeminiKey) {
-    const configuredModel = process.env.GEMINI_VISION_MODEL?.trim();
-    const candidateModels = Array.from(
-      new Set(
-        [
-          configuredModel,
-          'gemini-2.5-flash',
-          'gemini-2.5-flash-lite',
-          'gemini-2.0-flash',
-        ].filter((m): m is string => Boolean(m))
-      )
-    );
     const ai = new GoogleGenAI({ apiKey });
-
-    const prompt = [
-      `You are an expert municipal solid-waste visual inspector for EcoLoop (India).`,
-      `Carefully inspect the uploaded photograph and identify every distinct visible waste item or object group inside it.`,
-      `Selected bag colour: ${bagColor.toUpperCase()} (${bagColor === 'green' ? 'Biodegradable Wet Waste' : 'Dry Recyclable Waste'}).`,
-      `Green Bag rules allow: ${rules.greenAllowed.join(', ')}.`,
-      `Blue Bag rules allow: ${rules.blueAllowed.join(', ')}.`,
-      `For each distinct waste object or material segment visible in the photograph, estimate:`,
-      `- nameEn (specific item name, e.g. "Clear PET Plastic Bottle", "Banana Peels", "Foil Snack Wrapper")`,
-      `- nameHi (Hindi translation of item name)`,
-      `- materialType: strictly one of "organic" | "plastic" | "paper" | "cardboard" | "metal" | "glass" | "other"`,
-      `- confidencePct: your visual recognition certainty from 1 to 99 (do NOT confuse with bag purity)`,
-      `- estimatedSharePct: estimated visual area/volume share of the bag occupied by this item (all shares should sum roughly to 100)`,
-      `- segmentRegion: where in the image it appears (e.g. "center", "top-left", "bottom-right")`,
-      `- noteEn / noteHi: short segregation note relative to ${bagColor} bag.`,
-      `Only report waste items genuinely visible in this image. If the image shows no waste at all, return an empty rawItems list and explain in advisoryNote.`,
-    ].join('\n');
 
     let lastErr: any = null;
     for (const model of candidateModels) {
@@ -464,6 +496,99 @@ export const defaultGeminiVisionAnalyzer: VisionAnalyzerFn = async ({
       502,
       'GEMINI_VISION_ERROR',
       lastMsg || 'All Gemini vision models failed to analyze this photo. Please retry in a moment.'
+    );
+  }
+
+  // Free Spark-tier Firebase AI Logic (Gemini Developer API) when Firebase Web App config is present
+  const firebaseAiApp = getFirebaseAiApp();
+  if (firebaseAiApp) {
+    const fbAi = getAI(firebaseAiApp, { backend: new GoogleAIBackend() });
+    const fbSchema = Schema.object({
+      properties: {
+        rawItems: Schema.array({
+          items: Schema.object({
+            properties: {
+              nameEn: Schema.string(),
+              nameHi: Schema.string(),
+              materialType: Schema.enumString({
+                enum: ['organic', 'plastic', 'paper', 'cardboard', 'metal', 'glass', 'other'],
+              }),
+              confidencePct: Schema.number(),
+              estimatedSharePct: Schema.number(),
+              segmentRegion: Schema.string(),
+              noteEn: Schema.string(),
+              noteHi: Schema.string(),
+            },
+            optionalProperties: ['nameHi', 'segmentRegion', 'noteEn', 'noteHi'],
+          }),
+        }),
+        advisoryNote: Schema.string(),
+      },
+      optionalProperties: ['advisoryNote'],
+    });
+
+    let lastFbErr: any = null;
+    for (const modelName of candidateModels) {
+      try {
+        const model = getGenerativeModel(fbAi, {
+          model: modelName,
+          generationConfig: {
+            temperature: 0.1,
+            responseMimeType: 'application/json',
+            responseSchema: fbSchema,
+          },
+        });
+        const response = await model.generateContent([
+          { type: 'inlineData', inlineData: { mimeType, data: imageBase64 } },
+          prompt,
+        ]);
+        const text = response.response.text() || '';
+        let parsed: { rawItems?: RawVisionDetection[]; advisoryNote?: string } = {};
+        try {
+          parsed = JSON.parse(text);
+        } catch {
+          throw new AiServiceError(
+            502,
+            'AI_PARSE_ERROR',
+            'Vision model returned an unreadable response. Please retry scanning the photograph.'
+          );
+        }
+
+        return {
+          modelUsed: modelName,
+          provider: 'gemini',
+          rawItems: Array.isArray(parsed.rawItems) ? parsed.rawItems : [],
+          advisoryNote: parsed.advisoryNote,
+        };
+      } catch (err: any) {
+        if (err instanceof AiServiceError) {
+          throw err;
+        }
+        lastFbErr = err;
+        const msg = String(err?.message || '');
+        if (/404|429|503|not found|no longer available|quota|rate limit|resource_exhausted|overloaded|unavailable/i.test(msg)) {
+          continue;
+        }
+        throw new AiServiceError(
+          502,
+          'GEMINI_VISION_ERROR',
+          msg || 'Firebase AI Logic vision inspection failed. Please retry.'
+        );
+      }
+    }
+
+    const lastFbMsg = String(lastFbErr?.message || '');
+    if (/429|quota|rate limit|resource_exhausted/i.test(lastFbMsg)) {
+      throw new AiServiceError(
+        429,
+        'GEMINI_FREE_TIER_LIMIT',
+        'Firebase AI Logic free-tier rate limit reached. Wait 30–60 seconds and click Retry Analysis (no billing/charges incurred).'
+      );
+    }
+    throw new AiServiceError(
+      502,
+      'GEMINI_VISION_ERROR',
+      lastFbMsg || 'Firebase AI Logic Gemini models could not analyze this photo right now.'
     );
   }
 
